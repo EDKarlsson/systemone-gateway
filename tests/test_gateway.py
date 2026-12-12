@@ -143,7 +143,8 @@ async def test_shared_upstream_launches_once_and_sends_token(monkeypatch):
                                   "launch": {"command": [sys.executable, FAKE, str(port)], "startup_timeout_s": 20}}},
         "models": {"kev-4b": {"backend": "systemone_http", "upstream": "unsloth"},
                    "laya": {"backend": "systemone_http", "upstream": "unsloth", "upstream_model": "laya-english"},
-                   "text": {"backend": "systemone_http", "upstream": "unsloth", "upstream_model": "textmodel"}}})
+                   "text": {"backend": "systemone_http", "upstream": "unsloth", "upstream_model": "textmodel"},
+                   "gone": {"backend": "systemone_http", "upstream": "unsloth", "upstream_model": "absent"}}})
     app = create_app(c_, api_key="")
     assert len(app.state.upstreams) == 1
     async with app.router.lifespan_context(app):
@@ -158,6 +159,8 @@ async def test_shared_upstream_launches_once_and_sends_token(monkeypatch):
             assert r.status_code == 422 and "bad request" in r.text          # llama-server 400 -> 422
             r = await c.post("/v1/systemone", json={**REQ, "model": "text"})
             assert r.status_code == 501
+            r = await c.post("/v1/systemone", json={**REQ, "model": "gone"})
+            assert r.status_code == 503 and "has no model 'absent'" in r.text
             models = {m["name"]: m for m in (await c.get("/v1/models")).json()["models"]}
             assert models["kev-4b"]["upstream"] == "unsloth" and models["kev-4b"]["status"] == "ready"
 
