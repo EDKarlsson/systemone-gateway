@@ -1,0 +1,23 @@
+# Copy to models.yaml and edit. See docs/SPEC.md section 3.1.
+server:
+  host: 127.0.0.1
+  port: 8700
+  default_model: kev-4b
+
+models:
+  kev-4b:
+    backend: systemone_http
+    upstream_model: kev-latest
+    base_url: http://127.0.0.1:8008
+    start: lazy                      # lazy | eager
+    launch:                          # remove this block to use a server you start yourself
+      command: ["uv", "run", "--extra", "serve", "python", "-m", "kev.serve",
+                "--run", "jaredpalmer/kev-4b", "--port", "8008"]
+      cwd: ~/git/kev                 # a clone of https://github.com/jaredpalmer/kev
+      startup_timeout_s: 900         # first run downloads the Qwen3.5-4B base
+    description: Kev-4B, LoRA + pointer head on Qwen3.5-4B-Base, served by kev.serve (MLX on Apple Silicon)
+    license: apache-2.0
+
+  mock:
+    backend: mock
+    description: Deterministic fake answers for client development and tests
