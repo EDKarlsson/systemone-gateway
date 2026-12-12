@@ -96,10 +96,22 @@ models:
     description: Laya (convaiinnovations/laya) via Unsloth
     license: apache-2.0
 
+  # GGUF decision models through the llama-server router. Each needs its file on disk first
+  # (`uv run python -m usos.presets` prints the hf download command for any that is missing).
+  kev-4b-gguf:
+    backend: systemone_http
+    upstream: llama
+    description: Kev-4B Q8_0 GGUF (ggml-org/Kev-4B-GGUF, 4.5 GB) via llama-server
+    license: apache-2.0
+  laya-gguf:
+    backend: systemone_http
+    upstream: llama
+    description: Laya Q8_0 GGUF (ggml-org/Laya-GGUF, 0.45 GB) via llama-server
+    license: apache-2.0
   kev-9b:
     backend: systemone_http
     upstream: llama
-    description: Kev-9B Q8_0 GGUF (ggml-org/Kev-9B-GGUF) via llama-server
+    description: Kev-9B Q8_0 GGUF (ggml-org/Kev-9B-GGUF, 9.5 GB) via llama-server
     license: apache-2.0
 
   knowline-31b:

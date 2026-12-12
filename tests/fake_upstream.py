@@ -34,6 +34,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(422, {"detail": "state refused by upstream"})
         if req.get("state") == "bad400":                      # llama-server's shape for invalid input
             return self._send(400, {"error": {"code": 400, "message": "bad request", "type": "invalid_request_error"}})
+        if req.get("model") == "absent":                      # llama-server router, model not in its list
+            return self._send(400, {"error": {"code": 400, "message": "model 'absent' not found", "type": "invalid_request_error"}})
         if req.get("model") == "textmodel":                   # llama-server: not a decision model
             return self._send(501, {"error": {"code": 501, "message": "not a decision model"}})
         answers = {}

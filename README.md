@@ -30,6 +30,7 @@ This project aims to create a unified way to server various decision models thro
 ```bash
 uv sync
 cp models.example.yaml models.yaml                      # edit: drop upstreams you don't use
+hf download ggml-org/Kev-4B-GGUF Kev-4B-Q8_0.gguf       # a 4.5 GB decision GGUF for the example below
 uv run python -m usos.presets > llama-presets.ini       # GGUF decision models found on disk, for llama-server
 export UNSLOTH_TOKEN=...                                # if your Unsloth server needs one
 uv run usos --config models.yaml                        # http://127.0.0.1:8700
@@ -37,7 +38,7 @@ uv run usos --config models.yaml                        # http://127.0.0.1:8700
 
 ```bash
 curl -s localhost:8700/v1/systemone -H 'content-type: application/json' -d '{
-  "model": "kev-9b",
+  "model": "kev-4b-gguf",
   "state": "I was charged twice for order 1182. Please refund one of the charges.",
   "questions": {
     "team":   {"type": "choice", "instructions": "Which team should handle this?",
@@ -47,7 +48,7 @@ curl -s localhost:8700/v1/systemone -H 'content-type: application/json' -d '{
 }'
 ```
 
-Use `"model": "mock"` to try the API without loading anything. Set `USOS_API_KEY` to require `Authorization: Bearer <key>` on `/v1/*`.
+Question types are `choice`, `noul` (yes/no; the TypeSafe name) and `score`. Use `"model": "mock"` to try the API without loading anything. Set `USOS_API_KEY` to require `Authorization: Bearer <key>` on `/v1/*`.
 
 ## Tests
 

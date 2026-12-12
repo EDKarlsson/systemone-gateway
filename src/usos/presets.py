@@ -52,7 +52,10 @@ def render(found: dict[str, str | None]) -> str:
 def main() -> None:
     found = {name: find(repo, fname) for name, (repo, fname, _) in DECISION_GGUFS.items()}
     for name, path in found.items():
-        print(f"{'found  ' if path else 'missing'} {name}: {path or ''}", file=sys.stderr)
+        repo, fname, _ = DECISION_GGUFS[name]
+        print(f"found   {name}: {path}" if path else f"missing {name}: hf download {repo} {fname}", file=sys.stderr)
+    if not any(found.values()):
+        print("no decision GGUFs found; download one of the above, then run this again", file=sys.stderr)
     sys.stdout.write(render(found))
 
 

@@ -33,12 +33,17 @@ class SystemOneHTTPBackend(Backend):
             self.status, self.last_error = "error", f"{type(e).__name__}: {e}"
             raise BackendUnavailable(self.last_error) from e
         # kev.serve refuses bad input with 422, llama-server with 400, and a non-decision model with 501
-        if r.status_code in (400, 422, 501):
+        if r.status_code in (400, 404, 422, 501):
             try:
                 detail = r.json()
                 detail = detail.get("detail") or detail.get("error") or detail
             except ValueError:
                 detail = r.text
+            message = detail.get("message", "") if isinstance(detail, dict) else str(detail)
+            if r.status_code in (400, 404) and "not found" in message.lower() and "model" in message.lower():
+                # llama-server router: "model 'x' not found". A config problem, not a bad request.
+                raise BackendUnavailable(f"upstream {self.upstream.key!r} has no model {body['model']!r} ({message}); "
+                                         "check that the model file is on disk and in the upstream's model list")
             raise BackendRejected(detail, status=501 if r.status_code == 501 else 422)
         if r.status_code != 200:
             raise BackendUnavailable(f"upstream returned HTTP {r.status_code}: {r.text[:300]}")
