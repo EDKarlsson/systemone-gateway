@@ -15,9 +15,9 @@ class BackendUnavailable(RuntimeError):
 class BackendRejected(ValueError):
     """The backend refused the request as invalid (HTTP 422). `detail` is passed to the client."""
 
-    def __init__(self, detail):
+    def __init__(self, detail, status: int = 422):
         super().__init__(str(detail))
-        self.detail = detail
+        self.detail, self.status = detail, status
 
 
 class Backend(abc.ABC):

@@ -95,7 +95,7 @@ async def test_systemone_http_launches_proxies_and_stops():
                          "launch": {"command": [sys.executable, FAKE, str(port), "--slow-start", "1"],
                                     "startup_timeout_s": 20}}}
     app = create_app(cfg(models, default="kev-4b"), api_key="")
-    backend = app.state.registry["kev-4b"]
+    up = app.state.registry["kev-4b"].upstream
     async with app.router.lifespan_context(app):
         async with await client_for(app) as c:
             assert (await c.get("/v1/models")).json()["models"][0]["status"] == "stopped"
@@ -108,7 +108,7 @@ async def test_systemone_http_launches_proxies_and_stops():
             assert r.headers["x-usos-backend"] == "systemone_http"
             r = await c.post("/v1/systemone", json={**REQ, "state": "reject me"})
             assert r.status_code == 422 and "refused by upstream" in r.text
-            proc = backend.proc
+            proc = up.proc
             assert proc is not None and proc.returncode is None
     assert proc.returncode is not None                         # child stopped with the gateway
 
@@ -132,3 +132,64 @@ async def test_launch_that_exits_is_503():
         async with await client_for(app) as c:
             r = await c.post("/v1/systemone", json=REQ)
             assert r.status_code == 503 and "code 3" in r.text
+
+
+async def test_shared_upstream_launches_once_and_sends_token(monkeypatch):
+    monkeypatch.setenv("FAKE_TOKEN", "tok123")
+    port = free_port()
+    c_ = Config.model_validate({
+        "server": {"default_model": "kev-4b"},
+        "upstreams": {"unsloth": {"base_url": f"http://127.0.0.1:{port}", "token_env": "FAKE_TOKEN",
+                                  "launch": {"command": [sys.executable, FAKE, str(port)], "startup_timeout_s": 20}}},
+        "models": {"kev-4b": {"backend": "systemone_http", "upstream": "unsloth"},
+                   "laya": {"backend": "systemone_http", "upstream": "unsloth", "upstream_model": "laya-english"},
+                   "text": {"backend": "systemone_http", "upstream": "unsloth", "upstream_model": "textmodel"}}})
+    app = create_app(c_, api_key="")
+    assert len(app.state.upstreams) == 1
+    async with app.router.lifespan_context(app):
+        async with await client_for(app) as c:
+            a = (await c.post("/v1/systemone", json=REQ)).json()
+            pid = app.state.upstreams["unsloth"].proc.pid
+            b = (await c.post("/v1/systemone", json={**REQ, "model": "laya"})).json()
+            assert app.state.upstreams["unsloth"].proc.pid == pid           # not launched twice
+            assert a["upstream_saw_auth"] == "Bearer tok123"
+            assert b["upstream_saw_model"] == "laya-english" and b["model"] == "laya"
+            r = await c.post("/v1/systemone", json={**REQ, "state": "bad400"})
+            assert r.status_code == 422 and "bad request" in r.text          # llama-server 400 -> 422
+            r = await c.post("/v1/systemone", json={**REQ, "model": "text"})
+            assert r.status_code == 501
+            models = {m["name"]: m for m in (await c.get("/v1/models")).json()["models"]}
+            assert models["kev-4b"]["upstream"] == "unsloth" and models["kev-4b"]["status"] == "ready"
+
+
+def test_unknown_upstream_is_rejected():
+    from usos.config import validate
+    c_ = Config.model_validate({"models": {"x": {"backend": "systemone_http", "upstream": "nope"}}})
+    with pytest.raises(ValueError, match="not in upstreams"):
+        validate(c_)
+
+
+async def test_missing_launch_binary_is_503():
+    models = {"m": {"backend": "systemone_http", "base_url": f"http://127.0.0.1:{free_port()}",
+                    "launch": {"command": ["definitely-not-a-real-binary-usos"], "startup_timeout_s": 5}}}
+    app = create_app(cfg(models, default="m"), api_key="")
+    async with app.router.lifespan_context(app):
+        async with await client_for(app) as c:
+            r = await c.post("/v1/systemone", json=REQ)
+            assert r.status_code == 503 and "could not run" in r.text
+
+
+def test_example_config_loads():
+    from usos.config import load
+    c_ = load(Path(__file__).parent.parent / "models.example.yaml")
+    from usos.backends import build_all
+    backends_, upstreams = build_all(c_)
+    assert set(upstreams) == {"unsloth", "llama", "knowline", "kev-mlx"}
+    assert backends_["laya"].upstream is backends_["kev-4b"].upstream
+
+
+def test_presets_render(tmp_path):
+    from usos import presets
+    ini = presets.render({"kev-9b": "/x/Kev-9B-Q8_0.gguf"})
+    assert "[kev-9b]\nmodel = /x/Kev-9B-Q8_0.gguf" in ini
+    assert "; [laya-gguf] not found on disk" in ini and "cache-ram = 0" in ini

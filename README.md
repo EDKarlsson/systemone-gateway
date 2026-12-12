@@ -20,28 +20,23 @@ This project aims to create a unified way to server various decision models thro
 
 ## Status (v0.1)
 
-- One endpoint, `POST /v1/systemone`, using the TypeSafe System One request and response shapes. Pick the model per request with `model`.
-- Backends: `systemone_http` (proxies to a model's own System One server and can launch it for you; used for kev-4b) and `mock`.
+- One endpoint, `POST /v1/systemone` (TypeSafe System One shapes). Each request picks its model with `model`; `GET /v1/models` lists them.
+- The gateway routes to servers that already speak System One: Unsloth Studio, llama-server (router mode, native decision GGUFs), the KnowLine front end, and kev.serve (MLX). It can launch them on demand. A `mock` model needs nothing.
 - Design, API and roadmap: [docs/SPEC.md](docs/SPEC.md).
 
 ## Quick start (Apple Silicon Mac)
 
 ```bash
-# 1. The gateway
 uv sync
-cp models.example.yaml models.yaml
-
-# 2. kev-4b's own server, which the gateway launches on first request
-git clone https://github.com/jaredpalmer/kev.git ~/src/kev
-(cd ~/src/kev && uv sync --extra serve)
-
-# 3. Run
-uv run usos --config models.yaml          # listens on http://127.0.0.1:8700
+cp models.example.yaml models.yaml                      # edit: drop upstreams you don't use
+uv run python -m usos.presets > llama-presets.ini       # GGUF decision models found on disk, for llama-server
+export UNSLOTH_TOKEN=...                                # if your Unsloth server needs one
+uv run usos --config models.yaml                        # http://127.0.0.1:8700
 ```
 
 ```bash
 curl -s localhost:8700/v1/systemone -H 'content-type: application/json' -d '{
-  "model": "kev-4b",
+  "model": "kev-9b",
   "state": "I was charged twice for order 1182. Please refund one of the charges.",
   "questions": {
     "team":   {"type": "choice", "instructions": "Which team should handle this?",
@@ -51,9 +46,7 @@ curl -s localhost:8700/v1/systemone -H 'content-type: application/json' -d '{
 }'
 ```
 
-The first kev-4b request downloads the Qwen3.5-4B base and adapter and can take several minutes. Use `"model": "mock"` to try the API without loading anything.
-
-Set `USOS_API_KEY` to require `Authorization: Bearer <key>` on `/v1/*`.
+Use `"model": "mock"` to try the API without loading anything. Set `USOS_API_KEY` to require `Authorization: Bearer <key>` on `/v1/*`.
 
 ## Tests
 

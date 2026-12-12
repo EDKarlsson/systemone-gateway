@@ -5,3 +5,5 @@ __pycache__/
 *.egg-info/
 dist/
 .DS_Store
+models.yaml
+llama-presets.ini
