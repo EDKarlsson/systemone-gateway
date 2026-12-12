@@ -48,7 +48,9 @@ curl -s localhost:8700/v1/systemone -H 'content-type: application/json' -d '{
 }'
 ```
 
-Question types are `choice`, `noul` (yes/no; the TypeSafe name) and `score`. Use `"model": "mock"` to try the API without loading anything. Set `USOS_API_KEY` to require `Authorization: Bearer <key>` on `/v1/*`.
+Question types are `choice`, `noul` (yes/no; the TypeSafe name) and `score`. Use `"model": "mock"` to try the API without loading anything. Logs go to `logs/` next to the config: `logs/usos.log` has one line per request (model, status, time, error) and each upstream's lifecycle; `logs/<upstream>.log` has the output of each server the gateway launched (for example `logs/llama.log`). Watch them with `tail -f logs/*.log`. `--log-dir ""` turns file logging off.
+
+Set `USOS_API_KEY` to require `Authorization: Bearer <key>` on `/v1/*`.
 
 ## Tests
 

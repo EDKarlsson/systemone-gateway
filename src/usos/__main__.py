@@ -12,8 +12,11 @@ def main() -> None:
     ap.add_argument("--config", default="models.yaml")
     ap.add_argument("--host")
     ap.add_argument("--port", type=int)
+    ap.add_argument("--log-dir", help='overrides server.log_dir; "" turns file logging off')
     a = ap.parse_args()
     cfg = load(a.config)
+    if a.log_dir is not None:
+        cfg.server.log_dir = a.log_dir or None
     uvicorn.run(create_app(cfg), host=a.host or cfg.server.host, port=a.port or cfg.server.port)
 
 

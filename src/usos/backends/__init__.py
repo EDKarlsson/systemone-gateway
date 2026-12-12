@@ -20,7 +20,7 @@ def build_all(cfg: Config) -> tuple[dict[str, Backend], dict[str, Upstream]]:
                 raise ValueError(f"model {name!r}: systemone_http needs `upstream` or `base_url`")
             key, ucfg = found
             if key not in upstreams:
-                upstreams[key] = Upstream(key, ucfg)
+                upstreams[key] = Upstream(key, ucfg, cfg.server.log_dir)
             backends[name] = SystemOneHTTPBackend(name, m, upstreams[key])
         else:
             raise ValueError(f"model {name!r}: unknown backend {m.backend!r}; known: {sorted(KINDS)}")

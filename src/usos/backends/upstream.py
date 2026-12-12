@@ -11,12 +11,15 @@ import time
 import httpx
 
 from ..config import UpstreamConfig
+from ..logs import log, upstream_log_path
 from .base import BackendUnavailable
 
 
 class Upstream:
-    def __init__(self, key: str, cfg: UpstreamConfig):
+    def __init__(self, key: str, cfg: UpstreamConfig, log_dir: str | None = None):
         self.key, self.cfg = key, cfg
+        self.log_path = upstream_log_path(log_dir, key)
+        self._log_file = None
         self.base_url = cfg.base_url.rstrip("/")
         token = cfg.token()
         self.client = httpx.AsyncClient(timeout=cfg.request_timeout_s,
@@ -39,21 +42,34 @@ class Upstream:
             self.ready = False
             if await self._healthy():          # already running: started by hand, or by us earlier
                 self.ready = True
+                log.info("upstream %s: already answering at %s", self.key, self.base_url)
                 return
             if self.cfg.launch is None:
                 raise BackendUnavailable(f"{self.base_url} is not answering and no launch command is configured")
+            t = time.monotonic()
             try:
                 await self._launch()
-            except BaseException:
+            except BaseException as e:
+                log.error("upstream %s: launch failed: %s%s", self.key, e,
+                          f" (output in {self.log_path})" if self.log_path else "")
                 await self.stop()
                 raise
             self.ready = True
+            log.info("upstream %s: ready after %.1fs (pid %s)", self.key, time.monotonic() - t, self.proc.pid)
 
     async def _launch(self) -> None:
         lc = self.cfg.launch
+        out = None
+        if self.log_path:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            self._log_file = out = open(self.log_path, "ab", buffering=0)
+            out.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} launch: {' '.join(lc.command)}\n".encode())
+        log.info("upstream %s: launching %s%s", self.key, lc.command[0],
+                 f", output to {self.log_path}" if self.log_path else "")
         try:
             self.proc = await asyncio.create_subprocess_exec(
                 *lc.command, cwd=lc.resolved_cwd(), env={**os.environ, **lc.env},
+                stdout=out, stderr=asyncio.subprocess.STDOUT if out else None,
                 start_new_session=True)        # own process group, so stop() also ends its children
         except OSError as e:
             raise BackendUnavailable(f"could not run {lc.command[0]!r}: {e}") from e
@@ -67,13 +83,27 @@ class Upstream:
         raise BackendUnavailable(f"not ready after {lc.startup_timeout_s:.0f}s")
 
     def mark_down(self) -> None:
+        if self.ready:
+            log.warning("upstream %s: not reachable, will re-check on the next request", self.key)
         self.ready = False
 
     async def stop(self) -> None:
         self.ready = False
         p, self.proc = self.proc, None
-        if p is None or p.returncode is not None:
+        f, self._log_file = self._log_file, None
+        try:
+            await self._kill(p)
+        finally:
+            if f is not None:
+                f.close()
+
+    async def _kill(self, p) -> None:
+        if p is None:
             return
+        if p.returncode is not None:
+            log.warning("upstream %s: process had exited with code %s", self.key, p.returncode)
+            return
+        log.info("upstream %s: stopping pid %s", self.key, p.pid)
         try:
             os.killpg(p.pid, signal.SIGTERM)
             await asyncio.wait_for(p.wait(), 20)

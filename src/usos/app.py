@@ -6,10 +6,13 @@ import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import backends
+from . import backends, logs
 from .config import Config
+from .logs import log
 from .schema import BadBackendResponse, SystemOneRequest, check_response
 
 
@@ -17,8 +20,13 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
     api_key = api_key if api_key is not None else os.environ.get("USOS_API_KEY") or None
     registry, upstreams = backends.build_all(cfg)
 
+    logs.setup(cfg.server.log_dir)
+
     @asynccontextmanager
     async def lifespan(app):
+        logs.attach_uvicorn()
+        log.info("gateway: %d models, %d upstreams%s", len(registry), len(upstreams),
+                 f", logs in {cfg.server.log_dir}" if cfg.server.log_dir else "")
         for name, b in registry.items():
             if cfg.models[name].start == "eager":
                 try:
@@ -42,8 +50,16 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
             resp = JSONResponse({"detail": "missing or invalid API key"}, 401, {"www-authenticate": "Bearer"})
         else:
             resp = await call_next(request)
-        resp.headers["x-typesafe-request-id"] = request.headers.get("x-typesafe-request-id") or uuid.uuid4().hex
-        resp.headers["server-timing"] = f"gateway;dur={(time.perf_counter() - started) * 1000:.1f}"
+        rid = request.headers.get("x-typesafe-request-id") or uuid.uuid4().hex
+        ms = (time.perf_counter() - started) * 1000
+        resp.headers["x-typesafe-request-id"] = rid
+        resp.headers["server-timing"] = f"gateway;dur={ms:.1f}"
+        if request.url.path != "/healthz":
+            model = getattr(request.state, "model", None)
+            error = getattr(request.state, "error", None)
+            line = (f"{request.method} {request.url.path} {resp.status_code} {ms:.0f}ms"
+                    + (f" model={model}" if model else "") + f" id={rid[:12]}" + (f" error={error}" if error else ""))
+            (log.info if resp.status_code < 400 else log.warning)(line)
         return resp
 
     @app.get("/healthz")
@@ -54,23 +70,34 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
     async def models():
         return {"models": [b.info() for b in registry.values()], "default_model": cfg.server.default_model}
 
+    def fail(request: Request, status: int, detail):
+        request.state.error = str(detail)[:500]
+        return HTTPException(status, detail)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError):
+        errs = exc.errors()
+        request.state.error = "; ".join(f"{'.'.join(map(str, e.get('loc', ())))}: {e.get('msg')}" for e in errs)[:500]
+        return JSONResponse({"detail": jsonable_encoder(errs)}, 422)
+
     @app.post("/v1/systemone")
-    async def systemone(req: SystemOneRequest):
+    async def systemone(req: SystemOneRequest, request: Request):
         name = req.model or cfg.server.default_model
+        request.state.model = name
         if name is None:
-            raise HTTPException(422, "no `model` given and no default_model configured")
+            raise fail(request, 422, "no `model` given and no default_model configured")
         b = registry.get(name)
         if b is None:
-            raise HTTPException(404, f"unknown model {name!r}; see GET /v1/models")
+            raise fail(request, 404, f"unknown model {name!r}; configured models: {', '.join(sorted(registry))}")
         try:
             await b.start()
             body = check_response(await b.decide(req), req)
         except backends.BackendRejected as e:
-            raise HTTPException(e.status, e.detail) from e
+            raise fail(request, e.status, e.detail) from e
         except backends.BackendUnavailable as e:
-            raise HTTPException(503, f"model {name!r} unavailable: {e}") from e
+            raise fail(request, 503, f"model {name!r} unavailable: {e}") from e
         except BadBackendResponse as e:
-            raise HTTPException(502, f"model {name!r} returned an invalid response: {e}") from e
+            raise fail(request, 502, f"model {name!r} returned an invalid response: {e}") from e
         return JSONResponse(body, headers={"x-usos-backend": b.kind})
 
     return app
