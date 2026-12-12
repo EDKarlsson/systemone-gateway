@@ -57,4 +57,5 @@ if __name__ == "__main__":
     port = int(sys.argv[1])
     if "--slow-start" in sys.argv:
         time.sleep(float(sys.argv[sys.argv.index("--slow-start") + 1]))
+    print(f"fake upstream listening on {port}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()

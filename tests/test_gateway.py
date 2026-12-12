@@ -62,7 +62,7 @@ async def test_mock_is_deterministic(mock_client):
 
 async def test_unknown_model_is_404(mock_client):
     r = await mock_client.post("/v1/systemone", json={**REQ, "model": "nope"})
-    assert r.status_code == 404
+    assert r.status_code == 404 and "configured models: mock" in r.text
 
 
 @pytest.mark.parametrize("bad", [
@@ -196,3 +196,46 @@ def test_presets_render(tmp_path):
     ini = presets.render({"kev-9b": "/x/Kev-9B-Q8_0.gguf"})
     assert "[kev-9b]\nmodel = /x/Kev-9B-Q8_0.gguf" in ini
     assert "; [laya-gguf] not found on disk" in ini and "cache-ram = 0" in ini
+
+
+async def test_logs_requests_and_upstream_output(tmp_path):
+    import logging
+    from usos import logs
+    port = free_port()
+    c_ = Config.model_validate({
+        "server": {"default_model": "kev-4b", "log_dir": str(tmp_path)},
+        "models": {"kev-4b": {"backend": "systemone_http", "base_url": f"http://127.0.0.1:{port}",
+                              "launch": {"command": [sys.executable, FAKE, str(port)], "startup_timeout_s": 20}}}})
+    logs._file_handler = None                              # fresh file handler for this test's directory
+    for h in list(logs.log.handlers):
+        if isinstance(h, logging.FileHandler):
+            logs.log.removeHandler(h)
+    app = create_app(c_, api_key="")
+    async with app.router.lifespan_context(app):
+        async with await client_for(app) as c:
+            assert (await c.post("/v1/systemone", json=REQ)).status_code == 200
+            assert (await c.post("/v1/systemone", json={**REQ, "model": "nope"})).status_code == 404
+            assert (await c.post("/v1/systemone", json={"state": "x", "questions": {}})).status_code == 422
+    for h in logs.log.handlers:
+        h.flush()
+    text = (tmp_path / "usos.log").read_text()
+    assert "upstream model:kev-4b: ready after" in text
+    assert "POST /v1/systemone 200" in text and "model=kev-4b" in text
+    assert "POST /v1/systemone 404" in text and "unknown model 'nope'" in text
+    assert "POST /v1/systemone 422" in text and "questions" in text
+    assert "stopping pid" in text
+    up = (tmp_path / "model_kev-4b.log").read_text()
+    assert "=== " in up and "fake upstream listening" in up
+    logs._file_handler = None
+    for h in list(logs.log.handlers):
+        if isinstance(h, logging.FileHandler):
+            logs.log.removeHandler(h)
+
+
+def test_load_defaults_log_dir_next_to_config(tmp_path):
+    from usos.config import load
+    p = tmp_path / "m.yaml"
+    p.write_text("models: {mock: {backend: mock}}\n")
+    assert load(p).server.log_dir == str((tmp_path / "logs").resolve())
+    p.write_text("server: {log_dir: ''}\nmodels: {mock: {backend: mock}}\n")
+    assert not load(p).server.log_dir

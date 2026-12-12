@@ -50,6 +50,7 @@ class ServerConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 8700
     default_model: str | None = None
+    log_dir: str | None = None            # load() defaults it to "logs" next to the config file; "" or null: off
 
 
 class Config(BaseModel):
@@ -71,6 +72,10 @@ class Config(BaseModel):
 def load(path: str | Path) -> Config:
     with open(path) as f:
         cfg = Config.model_validate(yaml.safe_load(f))
+    if "log_dir" not in cfg.server.model_fields_set:
+        cfg.server.log_dir = "logs"
+    if cfg.server.log_dir:
+        cfg.server.log_dir = str((Path(path).resolve().parent / os.path.expanduser(cfg.server.log_dir)).resolve())
     validate(cfg)
     return cfg
 
