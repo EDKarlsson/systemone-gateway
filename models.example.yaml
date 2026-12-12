@@ -32,6 +32,38 @@ upstreams:
       cwd: ~/git/ai-workspace/projects/writ/eval/decider/runner/knowline
       startup_timeout_s: 900
 
+  # Same front end on the Q8_0 GGUF (HF cache), on its own port so both quants can be configured.
+  knowline-q8:
+    base_url: http://127.0.0.1:8082
+    launch:
+      command: ["bash", "serve_knowline_gguf.sh",
+                "/Users/dank/.cache/huggingface/hub/models--mradermacher--KnowLine-31B-Gen1-GGUF/snapshots/c177e3b5b5c1c5f84ff41dab92dc844572100c69/KnowLine-31B-Gen1.Q8_0.gguf", "8082"]
+      cwd: ~/git/ai-workspace/projects/writ/eval/decider/runner/knowline
+      startup_timeout_s: 900
+
+  # GLiDE 27B on MLX with NetProjects' server (glide-mlx README, "Use"). GET /health is 503 until loaded.
+  glide:
+    base_url: http://127.0.0.1:8790
+    health_path: /health
+    launch:
+      command: ["uv", "run", "--no-project", "--python", "3.12", "--with-requirements", "requirements.txt",
+                "python", "-m", "glide_mlx.server", "--port", "8790", "--model",
+                "/Users/dank/.cache/huggingface/hub/models--netprojects--GLiDE-27B-MLX-8bit/snapshots/b056a133039fcf04d57bc2b2e801e58f5ca6dc77"]
+      cwd: ~/git/github/glide-mlx
+      startup_timeout_s: 900
+
+  # KnowLine-12B MLX ships inference code (knowline_mlx.py) but no server, so usos.wrap serves it.
+  knowline-12b-mlx:
+    base_url: http://127.0.0.1:8791
+    health_path: /health
+    launch:
+      command: ["uv", "run", "--extra", "mlx", "python", "-m", "usos.wrap", "--port", "8791", "--name", "knowline-12b",
+                "--class", "KnowLine",
+                "--module", "/Users/dank/.cache/huggingface/hub/models--sergolsub--knowline-12B-MLX-8bit/snapshots/5039cec7745c8d5f118b8b91652d740192bd16e9/knowline_mlx.py",
+                "--model", "/Users/dank/.cache/huggingface/hub/models--sergolsub--knowline-12B-MLX-8bit/snapshots/5039cec7745c8d5f118b8b91652d740192bd16e9"]
+      cwd: ~/git/ai-workspace/projects/unified-system-one-server
+      startup_timeout_s: 600
+
   # kev's own server; on Apple Silicon it picks MLX automatically (kev-4b model card, "How to use").
   kev-mlx:
     base_url: http://127.0.0.1:8008
@@ -74,6 +106,25 @@ models:
     backend: systemone_http
     upstream: knowline
     description: KnowLine-31B-Gen1 Q4_K_S GGUF behind PelaAI's front end
+    license: apache-2.0
+
+  knowline-31b-q8:
+    backend: systemone_http
+    upstream: knowline-q8
+    upstream_model: knowline-31b
+    description: KnowLine-31B-Gen1 Q8_0 GGUF behind PelaAI's front end
+    license: apache-2.0
+
+  glide-27b:
+    backend: systemone_http
+    upstream: glide
+    description: GLiDE 27B MLX 8-bit (netprojects/GLiDE-27B-MLX-8bit) via glide-mlx
+    license: fastino-community          # commercial use needs "Built with Fastino GLiDE"; see glide-mlx LICENSE
+
+  knowline-12b:
+    backend: systemone_http
+    upstream: knowline-12b-mlx
+    description: KnowLine-12B-Gen1 MLX 8-bit (sergolsub) via knowline_mlx.py and usos.wrap
     license: apache-2.0
 
   kev-4b-mlx:

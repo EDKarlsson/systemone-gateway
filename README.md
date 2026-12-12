@@ -21,7 +21,8 @@ This project aims to create a unified way to server various decision models thro
 ## Status (v0.1)
 
 - One endpoint, `POST /v1/systemone` (TypeSafe System One shapes). Each request picks its model with `model`; `GET /v1/models` lists them.
-- The gateway routes to servers that already speak System One: Unsloth Studio, llama-server (router mode, native decision GGUFs), the KnowLine front end, and kev.serve (MLX). It can launch them on demand. A `mock` model needs nothing.
+- The gateway routes to servers that already speak System One: Unsloth Studio, llama-server (router mode, native decision GGUFs), the KnowLine front end, the glide-mlx server (GLiDE 27B), and kev.serve (MLX). It can launch them on demand.
+- `usos.wrap` serves a model that ships inference code but no server (KnowLine-12B MLX's `knowline_mlx.py`). Needs `uv sync --extra mlx`. A `mock` model needs nothing.
 - Design, API and roadmap: [docs/SPEC.md](docs/SPEC.md).
 
 ## Quick start (Apple Silicon Mac)

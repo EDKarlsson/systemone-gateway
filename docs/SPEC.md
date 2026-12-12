@@ -110,14 +110,21 @@ app ──HTTP──▶ gateway (FastAPI, default 127.0.0.1:8700)
                  │                      ├─ Unsloth Studio :8888     kev-4b, clef, nimble, laya (safetensors)
                  │                      ├─ llama-server router :8090 native decision GGUFs (kev-9b, ...)
                  │                      ├─ KnowLine front end :8080  PelaAI front end on a llama-server
+                 │                      ├─ glide-mlx server :8790    GLiDE 27B on MLX
+                 │                      ├─ usos.wrap :8791           KnowLine-12B MLX (knowline_mlx.py)
                  │                      └─ kev.serve :8008           kev-4b on MLX
                  └─ mock                 deterministic answers, for tests and client development
 ```
 
 Every runtime Erik already uses speaks `POST /v1/systemone` (writ/eval/decider/runner/decide.py: Unsloth,
 llama-server, the KnowLine front end, LocalRouter). So the gateway does not load models itself; it is one front
-door that routes by name, starts servers on demand, and normalises errors. In-process backends are added only for
-a model that has no server.
+door that routes by name, starts servers on demand, and normalises errors.
+
+A model that ships inference code but no server (knowline_mlx.py has a `KnowLine` class and a one-shot CLI only)
+gets one from `usos.wrap`: a small System One server around any class with `from_pretrained(path)` and
+`decide(state, questions)`. It runs as its own process, launched like any other upstream, so a large MLX model's
+memory is released when the process stops and a crash does not take the gateway down. Model calls run on one worker
+thread, as glide-mlx's server does, because MLX streams are per thread.
 
 llama.cpp matters most here. Its README (tools/server, master, read 2026-12-12) says llama-server serves
 `/v1/systemone` natively for GGUFs whose metadata declares a decision type (kev, laya, clef, nimble, ...), and that
@@ -170,7 +177,10 @@ What Erik has run, from writ/eval/decider (logs and manifests, 2026-11 to 2026-1
 | knowline-31b | PelaAI front end + llama-server | `runner/knowline/README.md`; tested against a mock llama-server only | Apache-2.0 |
 | kev-4b-mlx | kev.serve (MLX) | kev-4b model card; not run on this Mac yet | Apache-2.0 |
 | kev-4b, laya, clef, nimble GGUFs | llama-server router | listed in models.py; not confirmed on disk | as above |
-| knowline-12B-MLX, glide-mlx | custom MLX scripts | README only | to check |
+| knowline-31b-q8 | PelaAI front end + llama-server, Q8_0 GGUF | on disk in the HF cache (Q8_0 + mmproj) | Apache-2.0 |
+| glide-27b | glide-mlx server, netprojects/GLiDE-27B-MLX-8bit | on disk; glide-mlx README: 203/204 same top answer as Fastino's code, M5 Max | **Fastino Community License** |
+| knowline-12b | `usos.wrap` + knowline_mlx.py, sergolsub/knowline-12B-MLX-8bit | on disk; not run here yet | Apache-2.0 |
+| (GLiDE-mlx-8bit) | glide-mlx | **download incomplete**: the cache folder has only `refs/main`, no snapshot | Fastino Community License |
 
 ## 5. Open questions
 
