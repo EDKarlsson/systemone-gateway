@@ -32,6 +32,10 @@ class H(BaseHTTPRequestHandler):
         req = json.loads(self.rfile.read(int(self.headers["content-length"])))
         if req.get("state") == "reject me":
             return self._send(422, {"detail": "state refused by upstream"})
+        if req.get("state") == "bad400":                      # llama-server's shape for invalid input
+            return self._send(400, {"error": {"code": 400, "message": "bad request", "type": "invalid_request_error"}})
+        if req.get("model") == "textmodel":                   # llama-server: not a decision model
+            return self._send(501, {"error": {"code": 501, "message": "not a decision model"}})
         answers = {}
         for qid, q in req["questions"].items():
             if q["type"] == "choice":
@@ -43,6 +47,7 @@ class H(BaseHTTPRequestHandler):
             else:
                 answers[qid] = {"type": "score", "score": 0.0, "probabilities": {"0": 1.0}}
         self._send(200, {"model": req["model"], "answers": answers, "upstream_saw_model": req["model"],
+                         "upstream_saw_auth": self.headers.get("authorization"),
                          "usage": {"input_tokens": 1, "output_tokens": 1}, "latency_ms": 1.0})
 
 

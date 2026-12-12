@@ -17,16 +17,31 @@ class LaunchConfig(BaseModel):
         return os.path.expanduser(self.cwd) if self.cwd else None
 
 
+class UpstreamConfig(BaseModel):
+    """A System One server that one or more models are served by (kev.serve, Unsloth, a llama-server router, ...)."""
+    base_url: str
+    launch: LaunchConfig | None = None
+    token_env: str | None = None          # name of the env var holding a Bearer token; never the token itself
+    health_path: str = "/v1/models"       # GET that answers 200 once the server is ready (llama-server: /health)
+    request_timeout_s: float = 300
+
+    def token(self) -> str | None:
+        return os.environ.get(self.token_env) if self.token_env else None
+
+
 class ModelConfig(BaseModel):
     backend: str
     start: Literal["lazy", "eager"] = "lazy"
     description: str = ""
     license: str | None = None
-    # systemone_http
+    # systemone_http: either name a shared upstream, or give base_url (and optionally launch, token_env) inline
+    upstream: str | None = None
+    upstream_model: str | None = None     # the `model` value the upstream expects; defaults to this model's name
     base_url: str | None = None
-    upstream_model: str | None = None
-    request_timeout_s: float = 300
     launch: LaunchConfig | None = None
+    token_env: str | None = None
+    health_path: str = "/v1/models"
+    request_timeout_s: float = 300
     # free-form options for other backends
     options: dict[str, Any] = Field(default_factory=dict)
 
@@ -39,12 +54,32 @@ class ServerConfig(BaseModel):
 
 class Config(BaseModel):
     server: ServerConfig = Field(default_factory=ServerConfig)
+    upstreams: dict[str, UpstreamConfig] = Field(default_factory=dict)
     models: dict[str, ModelConfig] = Field(min_length=1)
+
+    def upstream_for(self, name: str) -> tuple[str, UpstreamConfig] | None:
+        """The (key, config) of the upstream that serves model `name`; an inline base_url gets its own key."""
+        m = self.models[name]
+        if m.upstream:
+            return m.upstream, self.upstreams[m.upstream]
+        if m.base_url:
+            return f"model:{name}", UpstreamConfig(base_url=m.base_url, launch=m.launch, token_env=m.token_env,
+                                                   health_path=m.health_path, request_timeout_s=m.request_timeout_s)
+        return None
 
 
 def load(path: str | Path) -> Config:
     with open(path) as f:
         cfg = Config.model_validate(yaml.safe_load(f))
+    validate(cfg)
+    return cfg
+
+
+def validate(cfg: Config) -> None:
     if cfg.server.default_model and cfg.server.default_model not in cfg.models:
         raise ValueError(f"default_model {cfg.server.default_model!r} is not in models")
-    return cfg
+    for name, m in cfg.models.items():
+        if m.upstream and m.upstream not in cfg.upstreams:
+            raise ValueError(f"model {name!r}: upstream {m.upstream!r} is not in upstreams")
+        if m.upstream and m.base_url:
+            raise ValueError(f"model {name!r}: give either upstream or base_url, not both")

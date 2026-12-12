@@ -15,7 +15,7 @@ from .schema import BadBackendResponse, SystemOneRequest, check_response
 
 def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
     api_key = api_key if api_key is not None else os.environ.get("USOS_API_KEY") or None
-    registry = {name: backends.build(name, m) for name, m in cfg.models.items()}
+    registry, upstreams = backends.build_all(cfg)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -28,9 +28,11 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
         yield
         for b in registry.values():
             await b.stop()
+        for u in upstreams.values():
+            await u.close()
 
     app = FastAPI(title="Unified System One Server", lifespan=lifespan)
-    app.state.registry = registry
+    app.state.registry, app.state.upstreams = registry, upstreams
 
     @app.middleware("http")
     async def auth_and_ids(request: Request, call_next):
@@ -64,7 +66,7 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
             await b.start()
             body = check_response(await b.decide(req), req)
         except backends.BackendRejected as e:
-            raise HTTPException(422, e.detail) from e
+            raise HTTPException(e.status, e.detail) from e
         except backends.BackendUnavailable as e:
             raise HTTPException(503, f"model {name!r} unavailable: {e}") from e
         except BadBackendResponse as e:
