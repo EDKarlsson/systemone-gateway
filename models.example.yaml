@@ -88,7 +88,7 @@ models:
     upstream: unsloth
     upstream_model: bespoke-nimble-9b-v3
     description: Bespoke-Nimble-9B-v3 via Unsloth
-    license: cc-by-nc-4.0               # non-commercial use only
+    license: cc-by-nc-4.0
   laya:
     backend: systemone_http
     upstream: unsloth
@@ -119,7 +119,7 @@ models:
     backend: systemone_http
     upstream: glide
     description: GLiDE 27B MLX 8-bit (netprojects/GLiDE-27B-MLX-8bit) via glide-mlx
-    license: fastino-community          # commercial use needs "Built with Fastino GLiDE"; see glide-mlx LICENSE
+    license: fastino-community
 
   knowline-12b:
     backend: systemone_http

@@ -172,13 +172,13 @@ What Erik has run, from writ/eval/decider (logs and manifests, 2026-11 to 2026-1
 
 | Public name | Served by | Evidence | License |
 |---|---|---|---|
-| kev-4b, clef, nimble-9b-v3, laya | Unsloth Studio | `runner/logs/run.log`: kev-4b, nimble, clef ran 2026-12-12; laya mapped to `laya-english` in decide.py | Apache-2.0; nimble **CC BY-NC 4.0** |
+| kev-4b, clef, nimble-9b-v3, laya | Unsloth Studio | `runner/logs/run.log`: kev-4b, nimble, clef ran 2026-12-12; laya mapped to `laya-english` in decide.py | Apache-2.0; nimble CC BY-NC 4.0 |
 | kev-9b | llama-server, ggml-org/Kev-9B-GGUF Q8_0 | `benchmarks/local-llm/logs/llama_kev-9b_Q8_0.log` (Metal, M5 Max) | Apache-2.0 |
 | knowline-31b | PelaAI front end + llama-server | `runner/knowline/README.md`; tested against a mock llama-server only | Apache-2.0 |
 | kev-4b-mlx | kev.serve (MLX) | kev-4b model card; not run on this Mac yet | Apache-2.0 |
 | kev-4b, laya, clef, nimble GGUFs | llama-server router | listed in models.py; not confirmed on disk | as above |
 | knowline-31b-q8 | PelaAI front end + llama-server, Q8_0 GGUF | on disk in the HF cache (Q8_0 + mmproj) | Apache-2.0 |
-| glide-27b | glide-mlx server, netprojects/GLiDE-27B-MLX-8bit | on disk; glide-mlx README: 203/204 same top answer as Fastino's code, M5 Max | **Fastino Community License** |
+| glide-27b | glide-mlx server, netprojects/GLiDE-27B-MLX-8bit | on disk; glide-mlx README: 203/204 same top answer as Fastino's code, M5 Max | Fastino Community License |
 | knowline-12b | `usos.wrap` + knowline_mlx.py, sergolsub/knowline-12B-MLX-8bit | on disk; not run here yet | Apache-2.0 |
 | (GLiDE-mlx-8bit) | glide-mlx | **download incomplete**: the cache folder has only `refs/main`, no snapshot | Fastino Community License |
 
