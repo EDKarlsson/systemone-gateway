@@ -1,0 +1,134 @@
+import socket
+import sys
+from pathlib import Path
+
+import httpx
+import pytest
+
+from usos.app import create_app
+from usos.config import Config
+
+FAKE = str(Path(__file__).with_name("fake_upstream.py"))
+
+REQ = {
+    "state": "I was charged twice for order 1182.",
+    "questions": {
+        "team": {"type": "choice", "instructions": "Which team?", "criteria": {"billing": "refunds", "shipping": None}},
+        "urgent": {"type": "noul"},
+        "tone": {"type": "score", "criteria": ["calm", "angry"]},
+    },
+}
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def cfg(models: dict, default="mock") -> Config:
+    return Config.model_validate({"server": {"default_model": default}, "models": models})
+
+
+async def client_for(app):
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t")
+
+
+@pytest.fixture
+async def mock_client():
+    app = create_app(cfg({"mock": {"backend": "mock"}}), api_key="")
+    async with app.router.lifespan_context(app):
+        async with await client_for(app) as c:
+            yield c
+
+
+async def test_mock_answers_every_question(mock_client):
+    r = await mock_client.post("/v1/systemone", json=REQ)
+    assert r.status_code == 200, r.text
+    a = r.json()["answers"]
+    assert a["team"]["choice"] in {"billing", "shipping"}
+    assert abs(sum(a["team"]["probabilities"].values()) - 1) < 0.01
+    assert 0 <= a["urgent"]["noul"] <= 1
+    assert a["tone"]["type"] == "score"
+    assert r.headers["x-usos-backend"] == "mock"
+    assert r.headers["x-typesafe-request-id"]
+
+
+async def test_mock_is_deterministic(mock_client):
+    a = (await mock_client.post("/v1/systemone", json=REQ)).json()["answers"]
+    b = (await mock_client.post("/v1/systemone", json=REQ)).json()["answers"]
+    assert a == b
+
+
+async def test_unknown_model_is_404(mock_client):
+    r = await mock_client.post("/v1/systemone", json={**REQ, "model": "nope"})
+    assert r.status_code == 404
+
+
+@pytest.mark.parametrize("bad", [
+    {"state": "x", "questions": {}},
+    {"state": "x", "questions": {"q": {"type": "choice", "criteria": {}}}},
+    {"state": "x", "questions": {"q": {"type": "wat"}}},
+])
+async def test_invalid_requests_are_422(mock_client, bad):
+    assert (await mock_client.post("/v1/systemone", json=bad)).status_code == 422
+
+
+async def test_models_lists_configured(mock_client):
+    r = (await mock_client.get("/v1/models")).json()
+    assert [m["name"] for m in r["models"]] == ["mock"]
+
+
+async def test_api_key_required_when_set():
+    app = create_app(cfg({"mock": {"backend": "mock"}}), api_key="s3cret")
+    async with await client_for(app) as c:
+        assert (await c.post("/v1/systemone", json=REQ)).status_code == 401
+        assert (await c.get("/healthz")).status_code == 200
+        r = await c.post("/v1/systemone", json=REQ, headers={"authorization": "Bearer s3cret"})
+        assert r.status_code == 200
+
+
+async def test_systemone_http_launches_proxies_and_stops():
+    port = free_port()
+    models = {"kev-4b": {"backend": "systemone_http", "base_url": f"http://127.0.0.1:{port}",
+                         "upstream_model": "kev-latest",
+                         "launch": {"command": [sys.executable, FAKE, str(port), "--slow-start", "1"],
+                                    "startup_timeout_s": 20}}}
+    app = create_app(cfg(models, default="kev-4b"), api_key="")
+    backend = app.state.registry["kev-4b"]
+    async with app.router.lifespan_context(app):
+        async with await client_for(app) as c:
+            assert (await c.get("/v1/models")).json()["models"][0]["status"] == "stopped"
+            r = await c.post("/v1/systemone", json=REQ)
+            assert r.status_code == 200, r.text
+            body = r.json()
+            assert body["model"] == "kev-4b"                   # public name reported back
+            assert body["upstream_saw_model"] == "kev-latest"  # upstream name sent on
+            assert body["answers"]["team"]["choice"] == "billing"
+            assert r.headers["x-usos-backend"] == "systemone_http"
+            r = await c.post("/v1/systemone", json={**REQ, "state": "reject me"})
+            assert r.status_code == 422 and "refused by upstream" in r.text
+            proc = backend.proc
+            assert proc is not None and proc.returncode is None
+    assert proc.returncode is not None                         # child stopped with the gateway
+
+
+async def test_systemone_http_unreachable_without_launch_is_503():
+    models = {"kev-4b": {"backend": "systemone_http", "base_url": f"http://127.0.0.1:{free_port()}"}}
+    app = create_app(cfg(models, default="kev-4b"), api_key="")
+    async with app.router.lifespan_context(app):
+        async with await client_for(app) as c:
+            r = await c.post("/v1/systemone", json=REQ)
+            assert r.status_code == 503
+            assert (await c.get("/v1/models")).json()["models"][0]["status"] == "error"
+
+
+async def test_launch_that_exits_is_503():
+    port = free_port()
+    models = {"kev-4b": {"backend": "systemone_http", "base_url": f"http://127.0.0.1:{port}",
+                         "launch": {"command": [sys.executable, "-c", "raise SystemExit(3)"], "startup_timeout_s": 10}}}
+    app = create_app(cfg(models, default="kev-4b"), api_key="")
+    async with app.router.lifespan_context(app):
+        async with await client_for(app) as c:
+            r = await c.post("/v1/systemone", json=REQ)
+            assert r.status_code == 503 and "code 3" in r.text
