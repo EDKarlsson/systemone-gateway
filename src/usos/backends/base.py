@@ -41,6 +41,8 @@ class Backend(abc.ABC):
 
     def info(self) -> dict:
         d = {"name": self.name, "backend": self.kind, "status": self.status, "description": self.cfg.description}
+        if self.cfg.large:
+            d["large"] = True
         if self.cfg.license:
             d["license"] = self.cfg.license
         if self.last_error:

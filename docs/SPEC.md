@@ -163,8 +163,19 @@ the next request re-checks or relaunches it.
 
 - An upstream with `launch` starts on the first request for any of its models (`start: eager` starts it at boot),
   waits for `health_path` to answer 200, and is stopped with its process group when the gateway exits.
-- Memory: GGUF models rely on the llama-server router's LRU. Unsloth manages its own. v0.2 may add a gateway-level
-  rule so only one large upstream (for example clef on Unsloth and KnowLine-31B) is resident at a time.
+- Memory inside one llama-server router: its own LRU limits (`--models-max`, `--models-memory-margin`). Unsloth
+  manages its own. Neither can see models held by *other* processes (glide-mlx, the KnowLine front end, usos.wrap).
+- One large model at a time (v0.2, `src/usos/residency.py`): models with `large: true` are resident one at a time.
+  Before a large model answers, the gateway frees the previous large model if it was a different one:
+  1. its upstream has `unload_path`: POST `{"model": <upstream model>}` there (llama-server router:
+     `/models/unload?wait=1`), which frees that model and keeps the server;
+  2. else, if the gateway launched that upstream, it stops the upstream's process group (every model on it stops);
+  3. else (a server started by hand, such as Unsloth Studio) it cannot free it, logs a warning and goes on.
+
+  Large models on the same upstream with no `unload_path` are left to that upstream. Requests already running on
+  the upstream being freed finish first; switches are serialised, and small models never wait for one.
+  `GET /v1/models` marks large models with `"large": true` and, when any is configured, adds
+  `"large_model": {"resident": ..., "last_eviction": ...}`.
 
 ## 4. Target models
 
