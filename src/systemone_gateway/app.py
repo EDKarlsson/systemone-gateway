@@ -10,7 +10,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import backends, logs
+from . import admin, backends, logs
 from .config import Config
 from .logs import log
 from .residency import LargeModelGate
@@ -44,6 +44,7 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
 
     app = FastAPI(title="systemone-gateway", lifespan=lifespan)
     app.state.registry, app.state.upstreams, app.state.gate = registry, upstreams, gate
+    admin.install(app, cfg, api_key)       # registered first, so the request logger below wraps it
 
     @app.middleware("http")
     async def auth_and_ids(request: Request, call_next):

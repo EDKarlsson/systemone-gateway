@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admin API foundation for the dashboard (#12): `/admin/api` and `/ui` behind a local-only guard (Host allow-list,
+  Origin and CSRF token checks, API key or session cookie when a key is set, off on non-loopback binds without a
+  key). New config `server.dashboard`, `server.allowed_hosts`; new flag `--no-dashboard`. See SPEC 3.4.
 - oMLX as an upstream. oMLX (the macOS app, 0.8.5) serves `POST /v1/systemone` itself, for Clef, OpenJev,
   Decision 3.0 and LiquidAI d1 with their decision heads and for chat models from option-letter probabilities, so
   it needs only a config entry; `models.example.yaml` has one, with `clef-omlx` on `mlx-community/clef-4bit`.

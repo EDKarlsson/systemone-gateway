@@ -197,11 +197,41 @@ the next request re-checks or relaunches it.
   `GET /v1/models` marks large models with `"large": true` and, when any is configured, adds
   `"large_model": {"resident": ..., "last_eviction": ...}`.
 
-### 3.4 Dashboard (planned for 0.2.0)
+### 3.4 Dashboard and admin API
 
-The gateway will serve a web dashboard at `/ui` and its admin API under `/admin/api`, on the same port as
-`/v1/*`. Pages are server-rendered (Jinja2 + htmx) with assets shipped in the wheel, so there is no Node build.
-Security model and phases: [ROADMAP.md](ROADMAP.md). `/v1/*` does not change.
+The gateway serves a web dashboard at `/ui` and its admin API under `/admin/api`, on the same port as `/v1/*`.
+Pages are server-rendered (Jinja2 + htmx) with assets shipped in the wheel, so there is no Node build. Phases:
+[ROADMAP.md](ROADMAP.md). `/v1/*` does not change.
+
+**Threat model.** Binding to 127.0.0.1 keeps other machines out, but not the user's own browser: any web page can
+send requests to `http://127.0.0.1:8700` (cross-site request forgery), and DNS rebinding can give a remote page a
+hostname that resolves to 127.0.0.1, which makes its requests look same-origin. Dashboard actions download files,
+edit config and stop processes, so every request to `/ui` and `/admin/api` passes a guard
+(`src/systemone_gateway/admin.py`):
+
+1. **Host allow-list.** The `Host` header must be `localhost`, `127.0.0.1`, `::1`, the bind host, or a name in
+   `server.allowed_hosts`. Anything else gets 403. Rebinding attacks carry the attacker's hostname, so they stop here.
+2. **Origin and CSRF token** on POST, PUT, PATCH and DELETE. An `Origin` header, when present, must name an
+   allowed host. The `X-CSRF-Token` header must equal the `sog_csrf` cookie (set by `GET /ui` or
+   `GET /admin/api/csrf`, `SameSite=Strict`). A cross-site page can neither read the cookie nor add a custom header
+   without a CORS preflight, and the gateway sends no CORS headers.
+3. **API key.** When `SYSTEMONE_GATEWAY_API_KEY` is set, admin requests need `Authorization: Bearer <key>` or the
+   `HttpOnly` session cookie from `POST /admin/api/login {"key": ...}`. Bearer requests skip the CSRF check,
+   because browsers never attach that header by themselves.
+4. **Off by default off loopback.** `server.dashboard` unset: on when the bind host is loopback; on a non-loopback
+   bind only when an API key is set. `server.dashboard: false` or `--no-dashboard` turns it off. When off, the
+   routes answer 404 with the reason.
+5. **No secrets out.** Responses name an upstream's `token_env` and say whether it is set, never the value.
+
+Every response from these routes carries `X-Frame-Options: DENY`, a CSP with `frame-ancestors 'none'`, and
+`Cache-Control: no-store`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /admin/api/csrf` | Sets the `sog_csrf` cookie and returns the token |
+| `POST /admin/api/login`, `POST /admin/api/logout` | Session cookie when an API key is set |
+| `GET /admin/api/info` | Version, auth mode, server settings, upstreams (no secrets) |
+| `GET /ui` | Placeholder page until the dashboard pages land (#13) |
 
 ## 4. Target models
 

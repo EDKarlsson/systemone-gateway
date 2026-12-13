@@ -59,17 +59,21 @@ that machine. It is not designed to be exposed to the internet or to untrusted n
 
 ### Dashboard and admin API (0.2.0, in progress)
 
-The planned dashboard at `/ui` and its admin API at `/admin/api/*` can change config and download models, so they
-are held to stricter rules (docs/ROADMAP.md, Security; issue #12):
+The dashboard at `/ui` and its admin API at `/admin/api/*` will change config and download models, so they are held
+to stricter rules (docs/SPEC.md 3.4, docs/ROADMAP.md). The guard is in `src/systemone_gateway/admin.py` (#12) and
+covers every route under those paths; the first four rules below are enforced and tested in `tests/test_admin.py`:
 
 - **Host allow-list:** requests whose `Host` is not a loopback name, the bind host, or a configured allowed host
   are refused. This blocks DNS rebinding.
-- **Origin and CSRF:** every state-changing request (POST, PUT, PATCH, DELETE) needs a same-origin `Origin` and a
-  matching CSRF token. No CORS headers are sent.
+- **Origin and CSRF:** every state-changing request (POST, PUT, PATCH, DELETE) needs a CSRF token that matches the
+  `sog_csrf` cookie, and an `Origin` header, when the client sends one, must name an allowed host. Requests that
+  carry the API key as a Bearer header skip the token check, because browsers never attach that header on their
+  own. No CORS headers are sent.
 - **Off on non-loopback binds** unless `SYSTEMONE_GATEWAY_API_KEY` is set; when it is set, admin calls need the key
   or a session from logging in with it.
 - **No secrets in responses:** the admin API may report which `token_env` variables are set, never their values.
-- **Confined file access:** log reads stay inside `log_dir`, and cache deletes stay inside the scanned cache roots.
+- **Confined file access** (planned with the logs and inventory pages, #16 and #18): log reads stay inside
+  `log_dir`, and cache deletes stay inside the scanned cache roots.
 
 ### Out of scope
 

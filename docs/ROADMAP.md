@@ -38,7 +38,7 @@ and which models are on disk, plus finding, downloading and configuring new ones
 | llama-server router mode | `GET /models` with per-model status (`loaded`, `unloaded`, `loading`, `downloading`, `incomplete`) and memory estimates; `POST /models/load`, `POST /models/unload`; `POST /models` downloads from Hugging Face with progress on `GET /models/sse`; `DELETE /models` removes from its cache (llama.cpp `tools/server/README.md`, master) | For GGUFs, proxy these. Do not write a second GGUF downloader or loader. |
 | oMLX | Admin dashboard at `/admin`: load and unload, Hugging Face search and download (MLX and GGUF), benchmarks; logs in `~/.omlx/logs/server.log` (oMLX README) | Link to it; show its status once PR #10 lands. |
 | Unsloth Studio | Hub search and download manager in its own UI, scans HF, LM Studio and Ollama caches (DeepWiki summary of `unslothai/unsloth`); `POST /api/settings/systemone/unload` (already used) | Link to it; reuse its unload route. |
-| LocalRouter | Routes `/v1/systemone` by model name (project notes). No public docs found for the instance used here, so no dashboard features were confirmed. | Treated as a plain upstream. |
+| LocalRouter (desktop app, [localrouter.ai](https://localrouter.ai), [LocalRouter/LocalRouter](https://github.com/LocalRouter/LocalRouter), AGPL-3.0; bundle `ai.localrouter.app` 0.0.207 on the maintainer's Mac) | OpenAI-compatible gateway on localhost:3625 across cloud and local providers, keys in the OS keychain, and a Monitor view of every proxied request with tokens and cost (localrouter.ai). Routes `/v1/systemone` by model name (project notes). No model downloads or load/unload of local runtimes found. | Treated as a plain upstream; link to its app for its own request log. Its Monitor overlaps with #17 only for traffic that goes through LocalRouter. |
 
 None of them sees across runtimes, and none manages the gateway's own logs and config or the models served by
 `wrap` and glide-mlx straight from the HF cache. That gap is what the dashboard fills; it stays thin and delegates
@@ -74,7 +74,7 @@ Decided 2026-12-13 (#11):
 1. The gateway serves the dashboard itself at `/ui`, with its API under `/admin/api`, on the same port (8700).
 2. Server-rendered pages (Jinja2 + htmx), assets vendored in the wheel; no Node build step.
 
-Still a recommendation, to settle in #12: on by default on loopback; off on other binds unless an API key is set.
+3. On by default on loopback; off on other binds unless an API key is set (#12, implemented).
 
 ## Later (not scheduled; candidates for 0.3)
 

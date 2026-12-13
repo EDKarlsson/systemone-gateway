@@ -69,6 +69,8 @@ To compare models on the same questions, run `systemone-gateway bench`. It asks 
 
 Set `SYSTEMONE_GATEWAY_API_KEY` to require `Authorization: Bearer <key>` on `/v1/*`.
 
+A web dashboard is in progress ([docs/ROADMAP.md](docs/ROADMAP.md)). Its admin API at `/admin/api` only answers on localhost by default, checks Host, Origin and a CSRF token, and is off when the gateway binds to another address without an API key ([SPEC 3.4](docs/SPEC.md)). `--no-dashboard` turns it off.
+
 ## Model licenses
 
 systemone-gateway itself is Apache-2.0 (see [LICENSE](LICENSE)). The models it routes to have their own licenses, taken from each Hugging Face repo's `license` tag:

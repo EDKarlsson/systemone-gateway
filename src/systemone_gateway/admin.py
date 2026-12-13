@@ -1,0 +1,249 @@
+"""Admin API (/admin/api/*) and dashboard pages (/ui/*), behind a local-only guard. See SPEC 3.4.
+
+Binding to 127.0.0.1 does not keep these routes local on its own: any page open in the user's browser can send
+requests to localhost (CSRF), and DNS rebinding can give a remote page a hostname that resolves to 127.0.0.1.
+So every request here must pass:
+
+1. Host allow-list: the Host header names a loopback host or the configured bind host. Stops DNS rebinding, whose
+   requests carry the attacker's hostname.
+2. For POST, PUT, PATCH and DELETE: when the browser sends an `Origin` it must be an allowed host, and the
+   `X-CSRF-Token` header must equal the `sog_csrf` cookie (double submit). A cross-site page can neither read the
+   cookie nor set a custom header without a CORS preflight, which this app never grants.
+3. When `SYSTEMONE_GATEWAY_API_KEY` is set: `Authorization: Bearer <key>` or the session cookie set by
+   POST /admin/api/login. A request with a valid Bearer key skips the CSRF check (browsers never add it on their
+   own).
+4. The dashboard is off when the gateway binds to a non-loopback address and no API key is set.
+
+Responses never contain secrets: upstream tokens are reported only as the env var name and whether it is set.
+"""
+import hashlib
+import hmac
+import ipaddress
+import secrets
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+
+from .config import Config
+from .logs import log
+
+CSRF_COOKIE = "sog_csrf"
+CSRF_HEADER = "x-csrf-token"
+SESSION_COOKIE = "sog_session"
+LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1"}
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+SECURITY_HEADERS = {
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "same-origin",
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+}
+
+
+def is_loopback(host: str) -> bool:
+    host = host.strip("[]")
+    if host in LOOPBACK_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def dashboard_enabled(cfg: Config, api_key: str | None) -> tuple[bool, str]:
+    """(enabled, reason). `server.dashboard` false turns it off; a non-loopback bind needs an API key."""
+    if cfg.server.dashboard is False:
+        return False, "turned off (server.dashboard: false or --no-dashboard)"
+    if not is_loopback(cfg.server.host) and not api_key:
+        return False, (f"off because the gateway binds to {cfg.server.host}, which is not loopback, and "
+                       "SYSTEMONE_GATEWAY_API_KEY is not set")
+    return True, "on"
+
+
+def _hostname(host_header: str) -> str:
+    """'127.0.0.1:8700' -> '127.0.0.1', '[::1]:8700' -> '::1', 'localhost' -> 'localhost'."""
+    h = host_header.strip().lower()
+    if h.startswith("["):
+        return h[1:h.find("]")] if "]" in h else h
+    return h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+
+
+class Guard:
+    def __init__(self, cfg: Config, api_key: str | None):
+        self.api_key = api_key or None
+        self.allowed_hosts = set(LOOPBACK_NAMES)
+        bind = cfg.server.host.strip("[]").lower()
+        if bind not in ("0.0.0.0", "::"):
+            self.allowed_hosts.add(bind)
+        self.allowed_hosts |= {h.lower() for h in cfg.server.allowed_hosts}
+        self.session_value = (hmac.new(self.api_key.encode(), b"systemone-gateway dashboard session",
+                                       hashlib.sha256).hexdigest() if self.api_key else None)
+
+    def host_ok(self, request: Request) -> bool:
+        return _hostname(request.headers.get("host", "")) in self.allowed_hosts
+
+    def origin_ok(self, request: Request) -> bool:
+        origin = request.headers.get("origin")
+        if origin is None:                 # not a browser fetch (curl, scripts); the CSRF token still applies
+            return True
+        if origin == "null":
+            return False
+        parts = urlsplit(origin)
+        return parts.scheme in ("http", "https") and (parts.hostname or "") in self.allowed_hosts
+
+    def bearer_ok(self, request: Request) -> bool:
+        return bool(self.api_key) and hmac.compare_digest(
+            request.headers.get("authorization", ""), f"Bearer {self.api_key}")
+
+    def authenticated(self, request: Request) -> bool:
+        if not self.api_key:
+            return True
+        if self.bearer_ok(request):
+            return True
+        cookie = request.cookies.get(SESSION_COOKIE, "")
+        return bool(cookie) and hmac.compare_digest(cookie, self.session_value)
+
+    @staticmethod
+    def csrf_ok(request: Request) -> bool:
+        cookie = request.cookies.get(CSRF_COOKIE, "")
+        header = request.headers.get(CSRF_HEADER, "")
+        return bool(cookie) and hmac.compare_digest(cookie, header)
+
+    def check(self, request: Request) -> JSONResponse | None:
+        """None if the request may go on, else the refusal."""
+        path = request.url.path
+        if not self.host_ok(request):
+            return _deny(403, "host not allowed: the dashboard only answers on localhost or the configured host")
+        unsafe = request.method in UNSAFE_METHODS
+        if unsafe and not self.origin_ok(request):
+            return _deny(403, "cross-origin request refused")
+        if path == "/admin/api/login" or path == "/admin/api/csrf":
+            return None                    # login checks the key itself; csrf only sets a cookie
+        if not self.authenticated(request):
+            if path.startswith("/ui"):
+                return None                # pages show a login form; they hold no data of their own
+            return _deny(401, "missing or invalid API key")
+        if unsafe and not self.bearer_ok(request) and not self.csrf_ok(request):
+            return _deny(403, f"missing or invalid CSRF token: send the {CSRF_COOKIE} cookie value in {CSRF_HEADER}")
+        return None
+
+
+def _deny(status: int, detail: str) -> JSONResponse:
+    return JSONResponse({"detail": detail}, status, headers=SECURITY_HEADERS)
+
+
+def _csrf_token(request: Request) -> str:
+    return request.cookies.get(CSRF_COOKIE) or secrets.token_urlsafe(32)
+
+
+def _set_csrf(response, token: str) -> None:
+    # Readable by the page's own script (double submit); SameSite=Strict keeps it off cross-site requests.
+    response.set_cookie(CSRF_COOKIE, token, httponly=False, samesite="strict", path="/")
+
+
+def install(app: FastAPI, cfg: Config, api_key: str | None) -> None:
+    """Mount the guard, /admin/api and /ui on the gateway app (no-op routes when the dashboard is off)."""
+    enabled, reason = dashboard_enabled(cfg, api_key)
+    app.state.dashboard = {"enabled": enabled, "reason": reason}
+    log.info("dashboard: %s", reason if not enabled else f"on at /ui ({'API key required' if api_key else 'no API key'})")
+
+    @app.middleware("http")
+    async def admin_guard(request: Request, call_next):
+        p = request.url.path
+        if not (p == "/ui" or p.startswith("/ui/") or p.startswith("/admin/")):
+            return await call_next(request)
+        if not enabled:
+            return _deny(404, f"dashboard is {reason}")
+        refused = guard.check(request)
+        if refused is not None:
+            request.state.error = refused.body.decode()[:200]
+            return refused
+        resp = await call_next(request)
+        for k, v in SECURITY_HEADERS.items():
+            resp.headers.setdefault(k, v)
+        return resp
+
+    if not enabled:
+        return
+    guard = Guard(cfg, api_key)
+    api = APIRouter(prefix="/admin/api")
+
+    @api.get("/csrf")
+    async def csrf(request: Request):
+        token = _csrf_token(request)
+        resp = JSONResponse({"csrf_token": token, "header": CSRF_HEADER})
+        _set_csrf(resp, token)
+        return resp
+
+    @api.post("/login")
+    async def login(request: Request):
+        if not guard.api_key:
+            return JSONResponse({"ok": True, "auth": "none"})
+        try:
+            key = (await request.json()).get("key", "")
+        except ValueError:
+            key = ""
+        if not isinstance(key, str) or not hmac.compare_digest(key, guard.api_key):
+            log.warning("dashboard: failed login from %s", request.client.host if request.client else "?")
+            return _deny(401, "wrong API key")
+        resp = JSONResponse({"ok": True, "auth": "key"})
+        resp.set_cookie(SESSION_COOKIE, guard.session_value, httponly=True, samesite="strict", path="/")
+        _set_csrf(resp, _csrf_token(request))
+        return resp
+
+    @api.post("/logout")
+    async def logout():
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(SESSION_COOKIE, path="/")
+        return resp
+
+    @api.get("/info")
+    async def info():
+        """Gateway settings as the dashboard needs them. Secrets are never included."""
+        def upstream(key, u):
+            d = {"base_url": u.base_url, "launch": u.launch is not None, "health_path": u.health_path,
+                 "unload_path": u.unload_path}
+            if u.token_env:
+                d["token_env"] = u.token_env
+                d["token_set"] = u.token() is not None
+            return d
+        return {
+            "version": _version(),
+            "auth": "key" if guard.api_key else "none",
+            "server": {"host": cfg.server.host, "port": cfg.server.port, "log_dir": cfg.server.log_dir,
+                       "default_model": cfg.server.default_model},
+            "upstreams": _all_upstreams(cfg, upstream),
+        }
+
+    app.include_router(api)
+
+    @app.get("/ui", response_class=HTMLResponse)
+    async def ui(request: Request):
+        resp = HTMLResponse(_PLACEHOLDER)
+        _set_csrf(resp, _csrf_token(request))
+        return resp
+
+
+def _all_upstreams(cfg: Config, describe) -> dict:
+    """Top-level upstreams plus those given inline on a model (`base_url`), under the keys the backends use."""
+    out = {k: describe(k, u) for k, u in cfg.upstreams.items()}
+    for name in cfg.models:
+        found = cfg.upstream_for(name)
+        if found and found[0] not in out:
+            out[found[0]] = describe(*found)
+    return out
+
+
+def _version() -> str:
+    from . import __version__
+    return __version__
+
+
+_PLACEHOLDER = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>systemone-gateway</title></head>
+<body><h1>systemone-gateway</h1>
+<p>The dashboard pages arrive in later releases (see docs/ROADMAP.md). The admin API is at <code>/admin/api</code>.</p>
+</body></html>
+"""

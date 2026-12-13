@@ -22,11 +22,16 @@ def main() -> None:
     ap.add_argument("--host")
     ap.add_argument("--port", type=int)
     ap.add_argument("--log-dir", help='overrides server.log_dir; "" turns file logging off')
+    ap.add_argument("--no-dashboard", action="store_true", help="turn off the dashboard (/ui) and admin API (/admin/api)")
     a = ap.parse_args()
     cfg = load(a.config)
     if a.log_dir is not None:
         cfg.server.log_dir = a.log_dir or None
-    uvicorn.run(create_app(cfg), host=a.host or cfg.server.host, port=a.port or cfg.server.port)
+    cfg.server.host = a.host or cfg.server.host     # set before create_app: the dashboard guard depends on the bind
+    cfg.server.port = a.port or cfg.server.port
+    if a.no_dashboard:
+        cfg.server.dashboard = False
+    uvicorn.run(create_app(cfg), host=cfg.server.host, port=cfg.server.port)
 
 
 if __name__ == "__main__":
