@@ -8,3 +8,5 @@ dist/
 models.yaml
 llama-presets.ini
 logs/
+.env
+.env.*
