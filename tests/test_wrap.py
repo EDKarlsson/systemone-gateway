@@ -45,3 +45,15 @@ async def test_gateway_launches_wrap_as_upstream():
             r = await c.post("/v1/systemone", json={**REQ, "model": "toy"})
             assert r.status_code == 200, r.text
             assert r.json()["model"] == "toy" and r.json()["answers"]["urgent"]["noul"] == 0.25
+
+
+def test_load_class_from_hf_snapshot_symlinks(tmp_path):
+    """HF caches keep files as snapshots/<rev>/name -> ../../blobs/<hash>; the blob has no .py suffix or siblings."""
+    blobs, snap = tmp_path / "blobs", tmp_path / "snapshots" / "rev"
+    blobs.mkdir()
+    snap.mkdir(parents=True)
+    for i, f in enumerate(sorted((Path(TOY).parent).glob("*.py"))):
+        (blobs / f"{i:040x}").write_text(f.read_text())
+        (snap / f.name).symlink_to(blobs / f"{i:040x}")
+    cls = load_class(str(snap / "toy_decider.py"), "Toy")
+    assert cls.__name__ == "Toy"
