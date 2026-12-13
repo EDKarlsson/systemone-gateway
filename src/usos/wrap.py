@@ -24,7 +24,9 @@ from .schema import SystemOneRequest
 
 
 def load_class(module_path: str, class_name: str):
-    path = Path(os.path.expanduser(module_path)).resolve()
+    # absolute(), not resolve(): in a Hugging Face snapshot every file is a symlink into blobs/, and the blob has
+    # neither a .py suffix (so spec_from_file_location finds no loader) nor the module's sibling files beside it.
+    path = Path(os.path.expanduser(module_path)).absolute()
     sys.path.insert(0, str(path.parent))
     spec = importlib.util.spec_from_file_location(path.stem, path)
     if spec is None or spec.loader is None:
