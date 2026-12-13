@@ -214,7 +214,7 @@ def install(app: FastAPI, cfg: Config, api_key: str | None) -> None:
             "auth": "key" if guard.api_key else "none",
             "server": {"host": cfg.server.host, "port": cfg.server.port, "log_dir": cfg.server.log_dir,
                        "default_model": cfg.server.default_model},
-            "upstreams": {k: upstream(k, u) for k, u in cfg.upstreams.items()},
+            "upstreams": _all_upstreams(cfg, upstream),
         }
 
     app.include_router(api)
@@ -224,6 +224,16 @@ def install(app: FastAPI, cfg: Config, api_key: str | None) -> None:
         resp = HTMLResponse(_PLACEHOLDER)
         _set_csrf(resp, _csrf_token(request))
         return resp
+
+
+def _all_upstreams(cfg: Config, describe) -> dict:
+    """Top-level upstreams plus those given inline on a model (`base_url`), under the keys the backends use."""
+    out = {k: describe(k, u) for k, u in cfg.upstreams.items()}
+    for name in cfg.models:
+        found = cfg.upstream_for(name)
+        if found and found[0] not in out:
+            out[found[0]] = describe(*found)
+    return out
 
 
 def _version() -> str:

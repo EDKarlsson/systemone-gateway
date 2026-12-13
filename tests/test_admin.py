@@ -156,3 +156,17 @@ async def test_info_never_contains_secrets(monkeypatch):
                                       ("LocalHost", "localhost"), ("localhost:1", "localhost")])
 def test_hostname_parsing(raw, name):
     assert _hostname(raw) == name
+
+
+async def test_info_includes_inline_upstreams(monkeypatch):
+    monkeypatch.setenv("INLINE_TOKEN", "tok-inline")
+    cfg = Config.model_validate({"upstreams": {"shared": {"base_url": "http://127.0.0.1:1"}}, "models": {
+        "a": {"backend": "systemone_http", "upstream": "shared"},
+        "b": {"backend": "systemone_http", "base_url": "http://127.0.0.1:3", "token_env": "INLINE_TOKEN"},
+        "mock": {"backend": "mock"}}})
+    async with client(create_app(cfg, api_key="")) as c:
+        r = await c.get("/admin/api/info")
+        ups = r.json()["upstreams"]
+        assert set(ups) == {"shared", "model:b"}
+        assert ups["model:b"]["base_url"] == "http://127.0.0.1:3" and ups["model:b"]["token_set"] is True
+        assert "tok-inline" not in r.text
