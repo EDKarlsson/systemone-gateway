@@ -59,6 +59,10 @@ class ServerConfig(BaseModel):
     port: int = 8700
     default_model: str | None = None
     log_dir: str | None = None            # load() defaults it to "logs" next to the config file; "" or null: off
+    # Dashboard (/ui) and admin API (/admin/api). Unset: on when bound to loopback; on a non-loopback bind only
+    # with SYSTEMONE_GATEWAY_API_KEY set. false: always off. See SPEC 3.4.
+    dashboard: bool | None = None
+    allowed_hosts: list[str] = Field(default_factory=list)   # extra Host names the dashboard answers to
 
 
 class Config(BaseModel):

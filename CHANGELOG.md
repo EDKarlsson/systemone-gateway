@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Admin API foundation for the dashboard (#12): `/admin/api` and `/ui` behind a local-only guard (Host allow-list,
+  Origin and CSRF token checks, API key or session cookie when a key is set, off on non-loopback binds without a
+  key). New config `server.dashboard`, `server.allowed_hosts`; new flag `--no-dashboard`. See SPEC 3.4.
+
 ## 0.1.0 (2026-12-13)
 
 First release. Developed as `usos`; renamed to `systemone-gateway` (import package `systemone_gateway`) before release,
