@@ -78,3 +78,22 @@ To reproduce (gateway running on 8700):
 uv run systemone-gateway bench --out sample_rows.csv
 uv run systemone-gateway bench --set <your set>.json --by-category --out set_rows.csv
 ```
+
+## Clef and a chat model on oMLX (2026-12-13)
+
+oMLX 0.8.5 on the same Mac, through the gateway, bundled sample. `clef-omlx` is `mlx-community/clef-4bit`, which oMLX
+runs with Clef's decision head; `qwen-coder-omlx` is a chat model (Qwen2.5-Coder-7B-Instruct MLX 4-bit) that oMLX
+scores from option-letter probabilities. The `clef` row is the Unsloth run above, for comparison.
+
+| model | n | accuracy | p_right | brier | cold_s | median_s | p90_s |
+|---|---|---|---|---|---|---|---|
+| clef (Unsloth, 2026-12-12) | 25 | 1.000 | 0.976 | 0.003 | 11.44 | 0.284 | 0.303 |
+| clef-omlx | 25 | 1.000 | 0.974 | 0.004 | 3.90 | 0.200 | 0.207 |
+| qwen-coder-omlx | 25 | 0.880 | 0.861 | 0.179 | 1.51 | 0.062 | 0.065 |
+
+- clef-omlx's cold time is from `systemone-gateway check`, which loaded it just before the bench (the bench's own
+  first request took 0.41 s).
+- Both are marked `large`; moving from clef-omlx to qwen-coder-omlx unloaded Clef through oMLX's
+  `/v1/models/{model}/unload`.
+- The 4-bit Clef matches the Unsloth Clef's accuracy and calibration on this easy set. It was not run on the
+  harder 115-item set.

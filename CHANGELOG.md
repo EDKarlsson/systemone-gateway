@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- oMLX as an upstream. oMLX (the macOS app, 0.8.5) serves `POST /v1/systemone` itself, for Clef, OpenJev,
+  Decision 3.0 and LiquidAI d1 with their decision heads and for chat models from option-letter probabilities, so
+  it needs only a config entry; `models.example.yaml` has one, with `clef-omlx` on `mlx-community/clef-4bit`.
+- An upstream that reports an error as HTTP 200 with an OpenAI error body (oMLX, after its 2 s keepalive grace
+  period) now gets the same handling as that error's status, with the upstream's message, instead of a 502
+  "response has no `answers` object". A 413 from an upstream becomes 422.
+- `unload_path` may contain `{model}`, replaced by the URL-quoted upstream model (oMLX: `/v1/models/{model}/unload`).
+
 ## 0.1.0 (2026-12-13)
 
 First release. Developed as `usos`; renamed to `systemone-gateway` (import package `systemone_gateway`) before release,
