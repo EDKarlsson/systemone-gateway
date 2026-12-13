@@ -1,5 +1,6 @@
 # Copy to models.yaml and edit. See docs/SPEC.md section 3.
-# Every upstream below is a server the author has already run for a private eval's decider eval (the eval runner).
+# A leading ~ is expanded in `cwd` and in each `command` argument. Every upstream below has run on an Apple Silicon
+# Mac; drop the ones you do not use.
 server:
   host: 127.0.0.1
   port: 8700
@@ -7,7 +8,7 @@ server:
 
 upstreams:
   # Unsloth Studio: serves the original safetensors and loads a model on its first request.
-  # Model names from its GET /api/settings/systemone (a private eval decide.py, 2026-11-10). Start it yourself.
+  # Model names are the ones its GET /api/settings/systemone lists. Start it yourself.
   unsloth:
     base_url: http://127.0.0.1:8888
     token_env: UNSLOTH_TOKEN
@@ -32,6 +33,8 @@ upstreams:
     unload_path: /models/unload?wait=1
 
   # KnowLine-31B: not a native llama.cpp decision model, so PelaAI's front end sits on a llama-server.
+  # serve_knowline_gguf.sh starts llama-server on the GGUF and the front end (knowline_server.py) on top; set `cwd` to
+  # the folder that holds both.
   knowline:
     base_url: http://127.0.0.1:8080
     launch:
@@ -57,7 +60,7 @@ upstreams:
       command: ["uv", "run", "--no-project", "--python", "3.12", "--with-requirements", "requirements.txt",
                 "python", "-m", "glide_mlx.server", "--port", "8790", "--model",
                 "~/.cache/huggingface/hub/models--netprojects--GLiDE-27B-MLX-8bit/snapshots/b056a133039fcf04d57bc2b2e801e58f5ca6dc77"]
-      cwd: ~/src/glide-mlx
+      cwd: ~/src/glide-mlx             # git clone https://github.com/internet-projects/glide-mlx
       startup_timeout_s: 900
 
   # KnowLine-12B MLX ships inference code (knowline_mlx.py) but no server, so usos.wrap serves it.
@@ -69,7 +72,7 @@ upstreams:
                 "--class", "KnowLine",
                 "--module", "~/.cache/huggingface/hub/models--sergolsub--knowline-12B-MLX-8bit/snapshots/5039cec7745c8d5f118b8b91652d740192bd16e9/knowline_mlx.py",
                 "--model", "~/.cache/huggingface/hub/models--sergolsub--knowline-12B-MLX-8bit/snapshots/5039cec7745c8d5f118b8b91652d740192bd16e9"]
-      cwd: ~/src/unified-system-one-server
+      cwd: ~/src/unified-system-one-server   # this repo
       startup_timeout_s: 600
 
   # kev's own server; on Apple Silicon it picks MLX automatically (kev-4b model card, "How to use").

@@ -116,8 +116,8 @@ app ──HTTP──▶ gateway (FastAPI, default 127.0.0.1:8700)
                  └─ mock                 deterministic answers, for tests and client development
 ```
 
-Every runtime the author already uses speaks `POST /v1/systemone` (the eval runner: Unsloth,
-llama-server, the KnowLine front end, LocalRouter). So the gateway does not load models itself; it is one front
+Every runtime these models already run on speaks `POST /v1/systemone` (Unsloth Studio, llama-server, the KnowLine
+front end, LocalRouter). So the gateway does not load models itself; it is one front
 door that routes by name, starts servers on demand, and normalises errors.
 
 A model that ships inference code but no server (knowline_mlx.py has a `KnowLine` class and a one-shot CLI only)
@@ -185,23 +185,23 @@ the next request re-checks or relaunches it.
 
 ## 4. Target models
 
-What the author has run, from a private eval (logs and manifests, 2026-11 to 2026-12-12):
+Tested through the gateway on an Apple Silicon Mac (128 GB) on 2026-12-12, with real weights (`usos check` and
+`usos bench`, see [BENCH.md](BENCH.md)):
 
-| Public name | Served by | Evidence | License |
+| Public name | Served by | Status | License |
 |---|---|---|---|
-| kev-4b, clef, nimble-9b-v3, laya | Unsloth Studio | `runner/logs/run.log`: kev-4b, nimble, clef ran 2026-12-12; laya mapped to `laya-english` in decide.py | Apache-2.0; nimble CC BY-NC 4.0 |
-| kev-9b | llama-server, ggml-org/Kev-9B-GGUF Q8_0 | `local logs/llama_kev-9b_Q8_0.log` (Metal, Apple Silicon) | Apache-2.0 |
-| knowline-31b | PelaAI front end + llama-server | `runner/knowline/README.md`; tested against a mock llama-server only | Apache-2.0 |
-| kev-4b-mlx | kev.serve (MLX) | kev-4b model card; not run on this Mac yet | Apache-2.0 |
-| kev-4b, laya, clef, nimble GGUFs | llama-server router | listed in models.py; not confirmed on disk | as above |
-| knowline-31b-q8 | PelaAI front end + llama-server, Q8_0 GGUF | on disk in the HF cache (Q8_0 + mmproj) | Apache-2.0 |
-| glide-27b | glide-mlx server, netprojects/GLiDE-27B-MLX-8bit | on disk; glide-mlx README: 203/204 same top answer as Fastino's code, Apple Silicon | Fastino Community License |
-| knowline-12b | `usos.wrap` + knowline_mlx.py, sergolsub/knowline-12B-MLX-8bit | on disk; not run here yet | Apache-2.0 |
-| (GLiDE-mlx-8bit) | glide-mlx | **download incomplete**: the cache folder has only `refs/main`, no snapshot | Fastino Community License |
+| kev-4b, clef, nimble-9b-v3, laya, kev-9b | Unsloth Studio | ok | Apache-2.0; nimble CC BY-NC 4.0 |
+| kev-4b-gguf | llama-server router, ggml-org/Kev-4B-GGUF Q8_0 | ok | Apache-2.0 |
+| knowline-31b | PelaAI front end + llama-server, Q4_K_S GGUF | ok | Apache-2.0 |
+| glide-27b | glide-mlx server, netprojects/GLiDE-27B-MLX-8bit | ok | Fastino Community License |
+| knowline-12b | `usos.wrap` + knowline_mlx.py, sergolsub/knowline-12B-MLX-8bit | ok | Apache-2.0 |
+| kev-9b, laya, clef, nimble GGUFs | llama-server router | configured, not run (GGUFs not downloaded) | as above |
+| knowline-31b-q8 | PelaAI front end + llama-server, Q8_0 GGUF | configured, not run | Apache-2.0 |
+| kev-4b-mlx | kev.serve (MLX) | configured, not run | Apache-2.0 |
 
 ## 5. Open questions
 
 1. Should the gateway normalise extras (for example map laya's `route` onto every model), or only pass them through? v0.1 passes through.
-2. Overlap: llama-server's router and LocalRouter (used in a private eval's eval) already route `/v1/systemone` by model name. This gateway's value is one front door across *different* runtimes (Unsloth, llama.cpp, MLX, custom front ends). If everything ends up as GGUF, the router alone may be enough.
+2. Overlap: llama-server's router and LocalRouter already route `/v1/systemone` by model name. This gateway's value is one front door across *different* runtimes (Unsloth, llama.cpp, MLX, custom front ends). If everything ends up as GGUF, the router alone may be enough.
 3. Memory budget on the target Mac for large models served outside llama.cpp.
 3. Bind to 127.0.0.1 only, or to the LAN? v0.1 binds to localhost; set `USOS_API_KEY` before binding wider.
