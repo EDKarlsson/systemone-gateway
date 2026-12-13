@@ -4,9 +4,10 @@
 
 Please report security problems privately, not in a public issue or pull request.
 
-1. Go to the repository's **Security** tab and choose **Report a vulnerability** (GitHub private vulnerability
-   reporting).
-2. If that option is not available, open a public issue that only asks for a private contact, with no details of
+1. Use GitHub private vulnerability reporting:
+   [open a draft security advisory](https://github.com/EDKarlsson/systemone-gateway/security/advisories/new), or go
+   to the repository's **Security** tab and choose **Report a vulnerability**.
+2. If you cannot use GitHub for this, open a public issue that only asks for a private contact, with no details of
    the problem.
 
 Include the version (`pip show systemone-gateway` or the commit), how you run it (bind address, whether
