@@ -61,7 +61,7 @@ remote page look like it is on localhost. So the admin API (#12) comes before an
 
 | Phase | Issues | Done when |
 |---|---|---|
-| 0. Decide and secure | #11 stack and hosting (needs decision), #12 admin API with local-only guard | Decisions recorded below; guard tests pass |
+| 0. Decide and secure | #11 stack and hosting (decided), #12 admin API with local-only guard | Decisions recorded below; guard tests pass |
 | 1. See the server | #13 shell, #14 overview (upstreams, models, residency), #16 logs with live follow, #17 recent requests and latency | Overview and logs work against real upstreams on the Mac |
 | 2. Control the server | #15 load, unload, restart; #22 config reload without restart; #23 check and bench from the UI | Load and unload of a llama-router model and clef verified on the Mac |
 | 3. Models from Hugging Face | #18 local inventory, #19 Hub browser, #20 downloads with progress, #21 config editor | A model found on the Hub can be downloaded, added to models.yaml and answer a request without restarting |
@@ -69,11 +69,12 @@ remote page look like it is on localhost. So the admin API (#12) comes before an
 
 ### Decisions
 
-Pending (#11). Recommendations:
+Decided 2026-12-13 (#11):
 
-1. The gateway serves the dashboard itself at `/ui` with its API under `/admin/api`, on the same port.
+1. The gateway serves the dashboard itself at `/ui`, with its API under `/admin/api`, on the same port (8700).
 2. Server-rendered pages (Jinja2 + htmx), assets vendored in the wheel; no Node build step.
-3. On by default on loopback; off on other binds unless an API key is set.
+
+Still a recommendation, to settle in #12: on by default on loopback; off on other binds unless an API key is set.
 
 ## Later (not scheduled; candidates for 0.3)
 
