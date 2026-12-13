@@ -19,11 +19,12 @@ Responses never contain secrets: upstream tokens are reported only as the env va
 import hashlib
 import hmac
 import ipaddress
+import json
 import secrets
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from .config import Config
 from .logs import log
@@ -181,49 +182,68 @@ def install(app: FastAPI, cfg: Config, api_key: str | None) -> None:
     async def login(request: Request):
         if not guard.api_key:
             return JSONResponse({"ok": True, "auth": "none"})
-        try:
-            key = (await request.json()).get("key", "")
-        except ValueError:
-            key = ""
+        key = await _login_key(request)
         if not isinstance(key, str) or not hmac.compare_digest(key, guard.api_key):
             log.warning("dashboard: failed login from %s", request.client.host if request.client else "?")
+            if request.headers.get("hx-request") == "true":
+                return PlainTextResponse("Wrong API key.", 401, headers=SECURITY_HEADERS)
             return _deny(401, "wrong API key")
-        resp = JSONResponse({"ok": True, "auth": "key"})
+        resp = JSONResponse({"ok": True, "auth": "key"}, headers=_htmx_redirect(request))
         resp.set_cookie(SESSION_COOKIE, guard.session_value, httponly=True, samesite="strict", path="/")
         _set_csrf(resp, _csrf_token(request))
         return resp
 
     @api.post("/logout")
-    async def logout():
-        resp = JSONResponse({"ok": True})
+    async def logout(request: Request):
+        resp = JSONResponse({"ok": True}, headers=_htmx_redirect(request))
         resp.delete_cookie(SESSION_COOKIE, path="/")
         return resp
 
     @api.get("/info")
     async def info():
         """Gateway settings as the dashboard needs them. Secrets are never included."""
-        def upstream(key, u):
-            d = {"base_url": u.base_url, "launch": u.launch is not None, "health_path": u.health_path,
-                 "unload_path": u.unload_path}
-            if u.token_env:
-                d["token_env"] = u.token_env
-                d["token_set"] = u.token() is not None
-            return d
-        return {
-            "version": _version(),
-            "auth": "key" if guard.api_key else "none",
-            "server": {"host": cfg.server.host, "port": cfg.server.port, "log_dir": cfg.server.log_dir,
-                       "default_model": cfg.server.default_model},
-            "upstreams": _all_upstreams(cfg, upstream),
-        }
+        return gateway_info(cfg, guard)
 
     app.include_router(api)
 
-    @app.get("/ui", response_class=HTMLResponse)
-    async def ui(request: Request):
-        resp = HTMLResponse(_PLACEHOLDER)
-        _set_csrf(resp, _csrf_token(request))
-        return resp
+    from . import dashboard
+    dashboard.mount(app, cfg, guard)
+
+
+def gateway_info(cfg: Config, guard: "Guard") -> dict:
+    """What /admin/api/info returns and the Overview page shows. Never includes a secret."""
+    def upstream(key, u):
+        d = {"base_url": u.base_url, "launch": u.launch is not None, "health_path": u.health_path,
+             "unload_path": u.unload_path}
+        if u.token_env:
+            d["token_env"] = u.token_env
+            d["token_set"] = u.token() is not None
+        return d
+    return {
+        "version": _version(),
+        "auth": "key" if guard.api_key else "none",
+        "server": {"host": cfg.server.host, "port": cfg.server.port, "log_dir": cfg.server.log_dir,
+                   "default_model": cfg.server.default_model},
+        "upstreams": _all_upstreams(cfg, upstream),
+    }
+
+
+async def _login_key(request: Request) -> str:
+    """The key from a JSON body ({"key": ...}) or a form post (key=...), as the login form sends it."""
+    body = await request.body()
+    try:
+        if request.headers.get("content-type", "").startswith("application/json"):
+            key = json.loads(body).get("key", "")
+        else:                              # urlencoded; parsed here so python-multipart is not needed
+            key = (parse_qs(body.decode(), max_num_fields=5).get("key") or [""])[0]
+    except (ValueError, AttributeError, UnicodeDecodeError):
+        return ""
+    return key if isinstance(key, str) else ""
+
+
+def _htmx_redirect(request: Request) -> dict:
+    """htmx follows HX-Redirect after login and logout; other clients ignore it."""
+    return {"hx-redirect": "/ui"} if request.headers.get("hx-request") == "true" else {}
 
 
 def _all_upstreams(cfg: Config, describe) -> dict:
@@ -239,11 +259,3 @@ def _all_upstreams(cfg: Config, describe) -> dict:
 def _version() -> str:
     from . import __version__
     return __version__
-
-
-_PLACEHOLDER = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>systemone-gateway</title></head>
-<body><h1>systemone-gateway</h1>
-<p>The dashboard pages arrive in later releases (see docs/ROADMAP.md). The admin API is at <code>/admin/api</code>.</p>
-</body></html>
-"""

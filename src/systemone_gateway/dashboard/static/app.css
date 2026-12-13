@@ -1,0 +1,33 @@
+/* systemone-gateway dashboard. Plain CSS, no external fonts or assets. */
+:root {
+  color-scheme: light dark;
+  --bg: #fbfbfa; --fg: #1d1d1f; --muted: #6b6b70; --line: #e2e2e5; --accent: #2457c5; --panel: #ffffff;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161618; --fg: #ececf0; --muted: #9a9aa2; --line: #2c2c31; --accent: #7aa2ff; --panel: #1e1e21; }
+}
+body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.45; }
+.top { display: flex; gap: 1.5rem; align-items: center; padding: 0.75rem 1.5rem; border-bottom: 1px solid var(--line);
+       background: var(--panel); }
+.brand { font-weight: 600; }
+nav { display: flex; gap: 1rem; flex: 1; }
+nav a { color: var(--muted); text-decoration: none; padding: 0.25rem 0; }
+nav a:hover, nav a[aria-current="page"] { color: var(--fg); border-bottom: 2px solid var(--accent); }
+main { max-width: 72rem; padding: 1rem 1.5rem 2rem; }
+h1 { font-size: 1.4rem; margin: 0.5rem 0 1rem; }
+h2 { font-size: 1.1rem; margin-top: 2rem; }
+table { border-collapse: collapse; width: 100%; background: var(--panel); }
+th, td { text-align: left; padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; color: var(--muted); font-size: 0.9rem; }
+code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.9em; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1.5rem; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.note, footer { color: var(--muted); font-size: 0.9rem; }
+footer { padding: 1rem 1.5rem; border-top: 1px solid var(--line); }
+.stack { display: grid; gap: 0.5rem; max-width: 22rem; }
+input, button { font: inherit; padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 4px;
+                background: var(--panel); color: var(--fg); }
+button { cursor: pointer; }
+button.link { border: none; background: none; color: var(--accent); padding: 0; }

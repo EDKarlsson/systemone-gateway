@@ -23,6 +23,7 @@ Linux without any model.
 | `src/systemone_gateway/config.py` | Loads `models.yaml` (`upstreams`, `models`, `server`) |
 | `src/systemone_gateway/backends/` | `systemone_http` (proxy to an upstream), `upstream` (launch, health, stop), `mock` |
 | `src/systemone_gateway/admin.py` | Dashboard (`/ui`) and admin API (`/admin/api`) behind the local-only guard (SPEC 3.4) |
+| `src/systemone_gateway/dashboard/` | Dashboard pages: Jinja2 templates, vendored htmx and CSS (`static/VENDORED.md`) |
 | `src/systemone_gateway/residency.py` | The one-large-model rule (SPEC 3.3) |
 | `src/systemone_gateway/wrap.py` | Serves a Python decision class as a System One server |
 | `src/systemone_gateway/check.py`, `bench.py` | `systemone-gateway check` and `bench` CLIs |

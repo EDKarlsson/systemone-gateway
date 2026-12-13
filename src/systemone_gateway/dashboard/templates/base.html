@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {# No eval, no inline styles from htmx, requests only to this origin: fits the CSP set in admin.py. #}
+  <meta name="htmx-config" content='{"allowEval": false, "allowScriptTags": false, "includeIndicatorStyles": false, "selfRequestsOnly": true, "responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true}, {"code": "[45]..", "swap": true, "error": true}]}'>
+  <title>{{ title }} · systemone-gateway</title>
+  <link rel="stylesheet" href="/ui/static/app.css">
+  <script src="/ui/static/htmx.min.js" defer></script>
+</head>
+<body hx-headers='{"x-csrf-token": "{{ csrf_token }}"}'>
+  <header class="top">
+    <span class="brand">systemone-gateway</span>
+    {% if authed %}
+    <nav aria-label="Dashboard">
+      {% for p, t, _ in pages %}
+      <a href="{{ p }}"{% if p == path %} aria-current="page"{% endif %}>{{ t }}</a>
+      {% endfor %}
+    </nav>
+    {% if auth == "key" %}
+    <button class="link" hx-post="/admin/api/logout">Sign out</button>
+    {% endif %}
+    {% endif %}
+  </header>
+  <main>
+    <h1>{{ title }}</h1>
+    {% block content %}{% endblock %}
+  </main>
+  <footer>Local only: this dashboard answers on localhost or the hosts in <code>server.allowed_hosts</code>.</footer>
+</body>
+</html>
