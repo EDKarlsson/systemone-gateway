@@ -13,12 +13,14 @@ from fastapi.responses import JSONResponse
 from . import backends, logs
 from .config import Config
 from .logs import log
+from .residency import LargeModelGate
 from .schema import BadBackendResponse, SystemOneRequest, check_response
 
 
 def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
     api_key = api_key if api_key is not None else os.environ.get("USOS_API_KEY") or None
     registry, upstreams = backends.build_all(cfg)
+    gate = LargeModelGate(registry, upstreams)
 
     logs.setup(cfg.server.log_dir)
 
@@ -30,7 +32,8 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
         for name, b in registry.items():
             if cfg.models[name].start == "eager":
                 try:
-                    await b.start()
+                    async with gate.use(name):
+                        await b.start()
                 except backends.BackendUnavailable:
                     pass                    # reported by /v1/models; retried on the next request
         yield
@@ -40,7 +43,7 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
             await u.close()
 
     app = FastAPI(title="Unified System One Server", lifespan=lifespan)
-    app.state.registry, app.state.upstreams = registry, upstreams
+    app.state.registry, app.state.upstreams, app.state.gate = registry, upstreams, gate
 
     @app.middleware("http")
     async def auth_and_ids(request: Request, call_next):
@@ -68,7 +71,10 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
 
     @app.get("/v1/models")
     async def models():
-        return {"models": [b.info() for b in registry.values()], "default_model": cfg.server.default_model}
+        out = {"models": [b.info() for b in registry.values()], "default_model": cfg.server.default_model}
+        if any(m.large for m in cfg.models.values()):
+            out["large_model"] = gate.info()
+        return out
 
     def fail(request: Request, status: int, detail):
         request.state.error = str(detail)[:500]
@@ -90,8 +96,9 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
         if b is None:
             raise fail(request, 404, f"unknown model {name!r}; configured models: {', '.join(sorted(registry))}")
         try:
-            await b.start()
-            body = check_response(await b.decide(req), req)
+            async with gate.use(name):
+                await b.start()
+                body = check_response(await b.decide(req), req)
         except backends.BackendRejected as e:
             raise fail(request, e.status, e.detail) from e
         except backends.BackendUnavailable as e:
