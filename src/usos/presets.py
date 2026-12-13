@@ -16,7 +16,7 @@ HF_HUB = os.environ.get("HF_HUB_CACHE", f"{HOME}/.cache/huggingface/hub")
 LMSTUDIO = f"{HOME}/.lmstudio/models"
 
 # router model name -> (hf repo, file name, extra preset keys)
-# The repos are the ggml-org decision GGUFs listed in the eval model table. Laya runs at its training
+# The repos are ggml-org's decision GGUFs. Laya runs at its training
 # context (c = 0, 512 tokens per that file) and needs the whole prompt in one ubatch (llama-server README).
 DECISION_GGUFS: dict[str, tuple[str, str, dict[str, str]]] = {
     "kev-9b": ("ggml-org/Kev-9B-GGUF", "Kev-9B-Q8_0.gguf", {}),
@@ -26,7 +26,7 @@ DECISION_GGUFS: dict[str, tuple[str, str, dict[str, str]]] = {
     "laya-gguf": ("ggml-org/Laya-GGUF", "Laya-Q8_0.gguf", {"c": "0"}),
 }
 
-# Settings a private eval's decide.py used for every llama-server decision run (-ngl 99 -fa on -c 16384 -b 8192 -ub 8192
+# Settings used for every llama-server decision run so far (-ngl 99 -fa on -c 16384 -b 8192 -ub 8192
 # -np 1 --cache-ram 0); the README recommends cache-ram 0 for decision models.
 GLOBAL = {"n-gpu-layers": "99", "flash-attn": "on", "c": "16384", "b": "8192", "ub": "8192", "np": "1", "cache-ram": "0"}
 

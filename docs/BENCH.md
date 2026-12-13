@@ -3,7 +3,7 @@
 `usos bench` sends the same labelled `choice` questions to every model of a running gateway and reports
 accuracy, calibration and latency side by side. See `uv run usos bench --help` for the item format.
 
-## Run of 2026-12-12 (real models, Apple Apple Silicon 128 GB)
+## Run of 2026-12-12 (real models, Apple Silicon Mac, 128 GB)
 
 All nine configured decision models, through one gateway, one model at a time. Large models were marked
 `large: true` and the Unsloth upstream had `unload_path`, so the gateway freed each large model before loading the
@@ -30,9 +30,9 @@ checks that a model is wired up and calibrated, not which model is better.
 | glide-27b | 25 | 1.000 | 0.980 | 0.009 | 18.64 | 0.374 | 0.400 |
 | knowline-31b | 25 | 1.000 | 0.960 | 0.021 | 13.42 | 0.510 | 0.544 |
 
-### a private eval smoke set (115 items, not included in this repo)
+### Requirement-quality set (115 items, private, not included)
 
-Requirement-quality checks from the a private eval project's decider eval: set A (NASA-style checks on "shall" statements,
+Checks on software requirements from a private eval: set A (NASA-style checks on "shall" statements,
 70 items), B (statement-of-work checks, 30) and C (does a design text cover a requirement: yes / partial / no, 15).
 Harder and longer than the sample, so it separates the models.
 
@@ -67,14 +67,14 @@ Notes:
 - laya's 15 errors are Unsloth's 422 "State and questions exceed the Laya context window" on set C, whose items
   carry long design excerpts; its accuracy is over the 100 items it could read.
 - kev-4b (Unsloth) and kev-4b-gguf (llama-server) give the same answers; kev-4b-gguf was already loaded by the
-  sample run, so its a private eval cold time is not a load time.
+  sample run, so its cold time on this set is not a load time.
 - 115 items is a small set: a difference of 0.05 in accuracy is about 6 items. Sets B and C are smaller still
   (30 and 15), too few to rank models on by themselves.
-- The a private eval set's labels on unmutated statements are one reviewer's (see a private eval's eval/decider/README.md).
+- Part of this set's labels are one reviewer's judgement.
 
 To reproduce (gateway running on 8700):
 
 ```bash
 uv run usos bench --out sample_rows.csv
-uv run usos bench --set <path>/writ_smoke.json --by-category --out writ_rows.csv
+uv run usos bench --set <your set>.json --by-category --out set_rows.csv
 ```
