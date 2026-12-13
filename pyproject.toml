@@ -6,6 +6,16 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [{ name = "Erik Karlsson" }]
+keywords = ["decision-models", "system-one", "typesafe", "llm", "gateway", "mlx", "llama.cpp"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: FastAPI",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
@@ -25,6 +35,10 @@ mlx = [
     "pillow",
     "huggingface_hub",
 ]
+
+[project.urls]
+Homepage = "https://github.com/EDKarlsson/unified-system-one-server"
+Issues = "https://github.com/EDKarlsson/unified-system-one-server/issues"
 
 [project.scripts]
 usos = "usos.__main__:main"
