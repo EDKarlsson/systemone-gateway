@@ -1,0 +1,338 @@
+{
+ "meta": {
+  "about": "Small labelled sample for usos bench: routing, sentiment, yes/no and intent. Written for this repo; answers are unambiguous by design.",
+  "license": "Apache-2.0"
+ },
+ "items": [
+  {
+   "id": "route-01",
+   "category": "route",
+   "state": "I was charged twice for order 1182. Please refund one of the charges.",
+   "question": "Which team should handle this message?",
+   "options": [
+    "billing",
+    "shipping",
+    "returns",
+    "technical"
+   ],
+   "answer": 0,
+   "keys": true
+  },
+  {
+   "id": "route-02",
+   "category": "route",
+   "state": "My package says delivered but nothing arrived at my door.",
+   "question": "Which team should handle this message?",
+   "options": [
+    "billing",
+    "shipping",
+    "returns",
+    "technical"
+   ],
+   "answer": 1,
+   "keys": true
+  },
+  {
+   "id": "route-03",
+   "category": "route",
+   "state": "The jacket is too small. Can I swap it for a large?",
+   "question": "Which team should handle this message?",
+   "options": [
+    "billing",
+    "shipping",
+    "returns",
+    "technical"
+   ],
+   "answer": 2,
+   "keys": true
+  },
+  {
+   "id": "route-04",
+   "category": "route",
+   "state": "The app crashes every time I open the settings page.",
+   "question": "Which team should handle this message?",
+   "options": [
+    "billing",
+    "shipping",
+    "returns",
+    "technical"
+   ],
+   "answer": 3,
+   "keys": true
+  },
+  {
+   "id": "route-05",
+   "category": "route",
+   "state": "Why did my subscription price go up from $9 to $12 this month?",
+   "question": "Which team should handle this message?",
+   "options": [
+    "billing",
+    "shipping",
+    "returns",
+    "technical"
+   ],
+   "answer": 0,
+   "keys": true
+  },
+  {
+   "id": "route-06",
+   "category": "route",
+   "state": "Tracking hasn't updated in six days and the courier won't answer.",
+   "question": "Which team should handle this message?",
+   "options": [
+    "billing",
+    "shipping",
+    "returns",
+    "technical"
+   ],
+   "answer": 1,
+   "keys": true
+  },
+  {
+   "id": "route-07",
+   "category": "route",
+   "state": "I can't log in; the password reset email never comes.",
+   "question": "Which team should handle this message?",
+   "options": [
+    "billing",
+    "shipping",
+    "returns",
+    "technical"
+   ],
+   "answer": 3,
+   "keys": true
+  },
+  {
+   "id": "route-08",
+   "category": "route",
+   "state": "I want to send back the blender, it arrived with a cracked jug.",
+   "question": "Which team should handle this message?",
+   "options": [
+    "billing",
+    "shipping",
+    "returns",
+    "technical"
+   ],
+   "answer": 2,
+   "keys": true
+  },
+  {
+   "id": "sentiment-01",
+   "category": "sentiment",
+   "state": "Absolutely love it. Battery lasts all week and it looks great.",
+   "question": "What is the overall sentiment of this review?",
+   "options": [
+    "positive",
+    "negative",
+    "neutral"
+   ],
+   "answer": 0,
+   "keys": true
+  },
+  {
+   "id": "sentiment-02",
+   "category": "sentiment",
+   "state": "Broke after two days and support never replied. Waste of money.",
+   "question": "What is the overall sentiment of this review?",
+   "options": [
+    "positive",
+    "negative",
+    "neutral"
+   ],
+   "answer": 1,
+   "keys": true
+  },
+  {
+   "id": "sentiment-03",
+   "category": "sentiment",
+   "state": "It arrived on Tuesday. It is blue and comes with a charger.",
+   "question": "What is the overall sentiment of this review?",
+   "options": [
+    "positive",
+    "negative",
+    "neutral"
+   ],
+   "answer": 2,
+   "keys": true
+  },
+  {
+   "id": "sentiment-04",
+   "category": "sentiment",
+   "state": "Best purchase I've made this year, would buy again.",
+   "question": "What is the overall sentiment of this review?",
+   "options": [
+    "positive",
+    "negative",
+    "neutral"
+   ],
+   "answer": 0,
+   "keys": true
+  },
+  {
+   "id": "sentiment-05",
+   "category": "sentiment",
+   "state": "The screen scratches if you look at it. Very disappointed.",
+   "question": "What is the overall sentiment of this review?",
+   "options": [
+    "positive",
+    "negative",
+    "neutral"
+   ],
+   "answer": 1,
+   "keys": true
+  },
+  {
+   "id": "sentiment-06",
+   "category": "sentiment",
+   "state": "Does what the box says. Nothing more to add.",
+   "question": "What is the overall sentiment of this review?",
+   "options": [
+    "positive",
+    "negative",
+    "neutral"
+   ],
+   "answer": 2,
+   "keys": true
+  },
+  {
+   "id": "yesno-01",
+   "category": "yesno",
+   "state": "The meeting moved from 3 pm to 4 pm on Friday.",
+   "question": "Did the meeting time change?",
+   "options": [
+    "yes",
+    "no"
+   ],
+   "answer": 0,
+   "keys": true
+  },
+  {
+   "id": "yesno-02",
+   "category": "yesno",
+   "state": "Please delete every file in the shared drive older than 2020.",
+   "question": "Does this request ask to delete data?",
+   "options": [
+    "yes",
+    "no"
+   ],
+   "answer": 0,
+   "keys": true
+  },
+  {
+   "id": "yesno-03",
+   "category": "yesno",
+   "state": "Could you summarise the attached report in three bullet points?",
+   "question": "Does this request ask to delete data?",
+   "options": [
+    "yes",
+    "no"
+   ],
+   "answer": 1,
+   "keys": true
+  },
+  {
+   "id": "yesno-04",
+   "category": "yesno",
+   "state": "The function returns the sum of two integers.",
+   "question": "Does this text mention a specific programming language?",
+   "options": [
+    "yes",
+    "no"
+   ],
+   "answer": 1,
+   "keys": true
+  },
+  {
+   "id": "yesno-05",
+   "category": "yesno",
+   "state": "Our Postgres 15 cluster needs a minor version upgrade tonight.",
+   "question": "Does this text name a specific database product?",
+   "options": [
+    "yes",
+    "no"
+   ],
+   "answer": 0,
+   "keys": true
+  },
+  {
+   "id": "yesno-06",
+   "category": "yesno",
+   "state": "The response time shall be fast.",
+   "question": "Does this requirement state a measurable threshold?",
+   "options": [
+    "yes",
+    "no"
+   ],
+   "answer": 1,
+   "keys": true
+  },
+  {
+   "id": "yesno-07",
+   "category": "yesno",
+   "state": "The API shall answer 95% of requests within 200 ms.",
+   "question": "Does this requirement state a measurable threshold?",
+   "options": [
+    "yes",
+    "no"
+   ],
+   "answer": 0,
+   "keys": true
+  },
+  {
+   "id": "intent-01",
+   "category": "intent",
+   "state": "Can I get a table for four at 7 tonight?",
+   "question": "What does the user want to do?",
+   "options": [
+    "book",
+    "cancel",
+    "ask_question",
+    "complain"
+   ],
+   "answer": 0,
+   "keys": true
+  },
+  {
+   "id": "intent-02",
+   "category": "intent",
+   "state": "Please cancel my reservation for Saturday.",
+   "question": "What does the user want to do?",
+   "options": [
+    "book",
+    "cancel",
+    "ask_question",
+    "complain"
+   ],
+   "answer": 1,
+   "keys": true
+  },
+  {
+   "id": "intent-03",
+   "category": "intent",
+   "state": "Do you have vegetarian options on the menu?",
+   "question": "What does the user want to do?",
+   "options": [
+    "book",
+    "cancel",
+    "ask_question",
+    "complain"
+   ],
+   "answer": 2,
+   "keys": true
+  },
+  {
+   "id": "intent-04",
+   "category": "intent",
+   "state": "We waited an hour for cold food. Unacceptable.",
+   "question": "What does the user want to do?",
+   "options": [
+    "book",
+    "cancel",
+    "ask_question",
+    "complain"
+   ],
+   "answer": 3,
+   "keys": true
+  }
+ ]
+}
