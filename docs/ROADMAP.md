@@ -74,7 +74,7 @@ Decided 2026-12-13 (#11):
 1. The gateway serves the dashboard itself at `/ui`, with its API under `/admin/api`, on the same port (8700).
 2. Server-rendered pages (Jinja2 + htmx), assets vendored in the wheel; no Node build step.
 
-Still a recommendation, to settle in #12: on by default on loopback; off on other binds unless an API key is set.
+3. On by default on loopback; off on other binds unless an API key is set (#12, implemented).
 
 ## Later (not scheduled; candidates for 0.3)
 
