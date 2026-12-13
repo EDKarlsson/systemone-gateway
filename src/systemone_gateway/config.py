@@ -29,7 +29,8 @@ class UpstreamConfig(BaseModel):
     health_path: str = "/v1/models"       # GET that answers 200 once the server is ready (llama-server: /health)
     request_timeout_s: float = 300
     # POST here with {"model": <upstream model>} to free one model's memory without stopping the server
-    # (llama-server router: "/models/unload?wait=1"). Used by the one-large-model rule; see SPEC 3.3.
+    # (llama-server router: "/models/unload?wait=1"). `{model}` in the path is replaced by the upstream model
+    # (oMLX: "/v1/models/{model}/unload"). Used by the one-large-model rule; see SPEC 3.3.
     unload_path: str | None = None
 
     def token(self) -> str | None:

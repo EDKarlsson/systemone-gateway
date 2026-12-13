@@ -83,6 +83,17 @@ upstreams:
       cwd: ~/src/kev                   # git clone https://github.com/jaredpalmer/kev.git
       startup_timeout_s: 900
 
+  # oMLX (the macOS app): its own POST /v1/systemone serves Clef, OpenJev, Decision 3.0 and LiquidAI d1 with their
+  # decision heads, and answers from option-letter probabilities for any chat model it lists. Start the app
+  # yourself. Model names are oMLX's ids (GET /v1/models; an HF cache entry is "org--name"). It skips HF cache
+  # checkpoints that are not MLX, so use an MLX conversion such as mlx-community/clef-4bit, not Cloudflare/clef.
+  omlx:
+    base_url: http://127.0.0.1:9111     # oMLX's default port; Settings > Server
+    token_env: OMLX_API_KEY             # oMLX requires its API key on /v1/* unless you turn that off
+    health_path: /health                # open; /v1/models needs the key
+    request_timeout_s: 1800             # the first request loads the model
+    unload_path: /v1/models/{model}/unload
+
 models:
   kev-4b:
     backend: systemone_http
@@ -159,6 +170,15 @@ models:
     upstream: kev-mlx
     upstream_model: kev-latest
     description: Kev-4B served by kev.serve (MLX)
+    license: apache-2.0
+
+  # Needs the MLX weights in the HF cache first: hf download mlx-community/clef-4bit (16 GB)
+  clef-omlx:
+    backend: systemone_http
+    large: true                        # one large model resident at a time (SPEC 3.3)
+    upstream: omlx
+    upstream_model: mlx-community--clef-4bit
+    description: Clef 27B MLX 4-bit (mlx-community/clef-4bit) via oMLX
     license: apache-2.0
 
   mock:

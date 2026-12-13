@@ -86,6 +86,36 @@ async def test_unload_path_frees_one_model_and_keeps_the_server():
             assert info["large_model"]["last_eviction"]["how"] == "unloaded"
 
 
+async def test_unload_path_with_model_in_the_url():
+    port = free_port()
+    up = {**launched(port), "unload_path": "/v1/models/{model}/unload"}             # oMLX's route
+    app = app_for({"omlx": up}, {
+        "big-a": {"backend": "systemone_http", "upstream": "omlx", "upstream_model": "org--clef/4bit", "large": True},
+        "big-b": {"backend": "systemone_http", "upstream": "omlx", "large": True},
+    })
+    async with app.router.lifespan_context(app):
+        async with await client_for(app) as c:
+            await ask(c, "big-a")
+            await ask(c, "big-b")
+            r = httpx.get(f"http://127.0.0.1:{port}/unloaded")
+            assert r.json()["unloaded"] == ["org--clef/4bit"]                 # quoted into the path, read back whole
+            assert (await c.get("/v1/models")).json()["large_model"]["last_eviction"]["how"] == "unloaded"
+
+
+async def test_unload_of_a_model_the_upstream_already_freed_counts_as_done():
+    port = free_port()
+    up = {**launched(port), "unload_path": "/v1/models/{model}/unload"}
+    app = app_for({"omlx": up}, {
+        "big-a": {"backend": "systemone_http", "upstream": "omlx", "upstream_model": "gone-already", "large": True},
+        "big-b": {"backend": "systemone_http", "upstream": "omlx", "large": True},
+    })
+    async with app.router.lifespan_context(app):
+        async with await client_for(app) as c:
+            await ask(c, "big-a")
+            await ask(c, "big-b")
+            assert (await c.get("/v1/models")).json()["large_model"]["last_eviction"]["how"] == "unloaded"
+
+
 async def test_server_not_started_by_gateway_is_left_running_with_a_warning(caplog):
     pa, pb = free_port(), free_port()
     hand = await asyncio.create_subprocess_exec(sys.executable, FAKE, str(pa))   # like Unsloth, started by hand

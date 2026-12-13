@@ -144,7 +144,8 @@ async def test_shared_upstream_launches_once_and_sends_token(monkeypatch):
         "models": {"kev-4b": {"backend": "systemone_http", "upstream": "unsloth"},
                    "laya": {"backend": "systemone_http", "upstream": "unsloth", "upstream_model": "laya-english"},
                    "text": {"backend": "systemone_http", "upstream": "unsloth", "upstream_model": "textmodel"},
-                   "gone": {"backend": "systemone_http", "upstream": "unsloth", "upstream_model": "absent"}}})
+                   "gone": {"backend": "systemone_http", "upstream": "unsloth", "upstream_model": "absent"},
+                   "lategone": {"backend": "systemone_http", "upstream": "unsloth"}}})
     app = create_app(c_, api_key="")
     assert len(app.state.upstreams) == 1
     async with app.router.lifespan_context(app):
@@ -161,6 +162,15 @@ async def test_shared_upstream_launches_once_and_sends_token(monkeypatch):
             assert r.status_code == 501
             r = await c.post("/v1/systemone", json={**REQ, "model": "gone"})
             assert r.status_code == 503 and "has no model 'absent'" in r.text
+            # oMLX reports failures after its 2 s grace period as HTTP 200 with an OpenAI error body
+            r = await c.post("/v1/systemone", json={**REQ, "state": "late400"})
+            assert r.status_code == 422 and "questions are bad" in r.text
+            r = await c.post("/v1/systemone", json={**REQ, "state": "late500"})
+            assert r.status_code == 503 and "prefill needs more memory" in r.text
+            r = await c.post("/v1/systemone", json={**REQ, "model": "lategone"})
+            assert r.status_code == 503 and "has no model 'lategone'" in r.text
+            r = await c.post("/v1/systemone", json={**REQ, "state": "too long"})
+            assert r.status_code == 422 and "limit 8192" in r.text
             models = {m["name"]: m for m in (await c.get("/v1/models")).json()["models"]}
             assert models["kev-4b"]["upstream"] == "unsloth" and models["kev-4b"]["status"] == "ready"
 
@@ -187,7 +197,7 @@ def test_example_config_loads():
     c_ = load(Path(__file__).parent.parent / "models.example.yaml")
     from systemone_gateway.backends import build_all
     backends_, upstreams = build_all(c_)
-    assert set(upstreams) == {"unsloth", "llama", "knowline", "knowline-q8", "glide", "knowline-12b-mlx", "kev-mlx"}
+    assert set(upstreams) == {"unsloth", "llama", "knowline", "knowline-q8", "glide", "knowline-12b-mlx", "kev-mlx", "omlx"}
     assert backends_["laya"].upstream is backends_["kev-4b"].upstream
 
 
