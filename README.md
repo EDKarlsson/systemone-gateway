@@ -60,8 +60,31 @@ It sends the example request above to each model and prints `ok`, `missing` (the
 
 Set `USOS_API_KEY` to require `Authorization: Bearer <key>` on `/v1/*`.
 
+## Model licenses
+
+usos itself is Apache-2.0 (see [LICENSE](LICENSE)). The models it routes to have their own licenses, taken from each Hugging Face repo's `license` tag:
+
+| Model (`model` name) | Hugging Face repo | License |
+|---|---|---|
+| kev-4b, kev-4b-mlx | [jaredpalmer/kev-4b](https://hf.co/jaredpalmer/kev-4b) | Apache-2.0 |
+| kev-4b-gguf | [ggml-org/Kev-4B-GGUF](https://hf.co/ggml-org/Kev-4B-GGUF) | Apache-2.0 |
+| kev-9b | [ggml-org/Kev-9B-GGUF](https://hf.co/ggml-org/Kev-9B-GGUF) | Apache-2.0 |
+| clef | [Cloudflare/clef](https://hf.co/Cloudflare/clef) | Apache-2.0 |
+| laya | [convaiinnovations/laya](https://hf.co/convaiinnovations/laya) | Apache-2.0 |
+| laya-gguf | [ggml-org/Laya-GGUF](https://hf.co/ggml-org/Laya-GGUF) | Apache-2.0 |
+| nimble-9b-v3 | [bespokelabs/Bespoke-Nimble-9B-v3](https://hf.co/bespokelabs/Bespoke-Nimble-9B-v3) | CC BY-NC 4.0 |
+| knowline-12b | [sergolsub/knowline-12B-MLX-8bit](https://hf.co/sergolsub/knowline-12B-MLX-8bit) | Apache-2.0 |
+| knowline-31b, knowline-31b-q8 | [mradermacher/KnowLine-31B-Gen1-GGUF](https://hf.co/mradermacher/KnowLine-31B-Gen1-GGUF) | Apache-2.0 |
+| glide-27b | [netprojects/GLiDE-27B-MLX-8bit](https://hf.co/netprojects/GLiDE-27B-MLX-8bit) | Fastino Community License |
+
 ## Tests
 
 ```bash
 uv run pytest
 ```
+
+CI runs the same suite on Linux (Python 3.11 and 3.13) for every pull request; see [.github/workflows/tests.yml](.github/workflows/tests.yml). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
