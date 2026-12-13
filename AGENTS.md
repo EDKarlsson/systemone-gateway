@@ -118,7 +118,8 @@ Leave style and formatting nits alone unless they hide a bug.
 
 ## Claude review
 
-Extra calibration for Claude Code Review and the local `/code-review` command. The rules above still apply.
+Extra calibration for Claude Code Review and the local `/code-review` command, which read this file through
+`REVIEW.md` (on the protected default branch only). The rules above still apply.
 
 - **Important** means a violation of the Code Review Rules above, a bug that changes a response, status code or
   process lifecycle, or a secret that can leak. Everything else is a **Nit** at most.

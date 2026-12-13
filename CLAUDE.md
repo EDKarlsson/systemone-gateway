@@ -13,6 +13,7 @@ needed). Keep project rules in `AGENTS.md` and only Claude-specific notes in thi
 - Real MLX and Metal runs need an Apple Silicon Mac. From a cloud or Linux session you can only test against
   `tests/fake_upstream.py`; say so in the PR rather than implying a real run.
 - When reviewing (the `/code-review` command or Claude Code Review on a PR), follow "Code Review Rules" and
-  "Claude review" in `AGENTS.md`.
+  "Claude review" in `AGENTS.md`
+  (`REVIEW.md` includes it for Claude Code Review).
 - Security-sensitive changes (auth, bind address, admin routes, file access, process launch) should be checked
   against the threat model in `SECURITY.md`.
