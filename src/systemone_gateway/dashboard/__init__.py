@@ -3,6 +3,7 @@
 Everything is served by the gateway itself; pages load nothing from other hosts. The guard in admin.py runs before
 every route here. Pages carry the CSRF token in `hx-headers`, so htmx requests pass the guard without page script.
 """
+import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -49,3 +50,11 @@ def mount(app: FastAPI, cfg: Config, guard) -> None:
 
     for path, title, template in PAGES:
         page(path, title, template)
+
+    @app.get("/ui/partials/status", response_class=HTMLResponse, include_in_schema=False)
+    async def ui_status(request: Request):
+        """The live part of the Overview, polled by htmx. No session (key set): 401, nothing rendered."""
+        if not guard.authenticated(request):
+            return HTMLResponse("Sign in again to see live state.", 401)
+        return templates.TemplateResponse(request, "status.html", {"s": await app.state.status.read(),
+                                                                   "now": time.time()})

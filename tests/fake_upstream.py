@@ -5,7 +5,8 @@ Answers every choice with its first option, every noul with 0.7, every score wit
 A request whose state is "reject me" gets a 422, like kev's input gate. States "late400" and "late500" and model
 "lategone" get oMLX's late-failure shape (HTTP 200 with an OpenAI error body); state "too long" gets oMLX's 413.
 A state "sleep:N" waits N seconds before answering. POST /models/unload records the model (llama-server router
-shape); GET /unloaded lists what was unloaded.
+shape); GET /unloaded lists what was unloaded. GET /health, /models (llama-server router),
+/api/settings/systemone (Unsloth Studio) and /v1/models/status (oMLX, needs "Bearer omlx-key") report loaded models.
 """
 import json
 import sys
@@ -31,6 +32,20 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/v1/models":
             self._send(200, {"models": [{"name": "kev-latest"}]})
+        elif self.path == "/health":
+            self._send(200, {"status": "ok"})
+        elif self.path == "/models":                          # llama-server router
+            self._send(200, {"data": [{"id": "kev-latest", "status": {"value": "loaded"}},
+                                      {"id": "big-one", "status": {"value": "loading"}},
+                                      {"id": "idle", "status": {"value": "unloaded"}}]})
+        elif self.path == "/api/settings/systemone":          # Unsloth Studio
+            self._send(200, {"enabled": True, "model": "kev-latest", "loaded_model": "kev-latest",
+                             "loaded_backend": "mlx", "loaded_device": "mps", "loading_model": None, "error": None})
+        elif self.path == "/v1/models/status":                # oMLX
+            if self.headers.get("authorization") != "Bearer omlx-key":
+                return self._send(401, {"detail": "API key required"})
+            self._send(200, {"models": [{"id": "kev-latest", "loaded": True, "is_loading": False, "pinned": True},
+                                        {"id": "cold", "loaded": False, "is_loading": False}]})
         elif self.path == "/unloaded":
             self._send(200, {"unloaded": UNLOADED})
         else:

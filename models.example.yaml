@@ -11,6 +11,7 @@ upstreams:
   # Model names are the ones its GET /api/settings/systemone lists. Start it yourself.
   unsloth:
     base_url: http://127.0.0.1:8888
+    kind: unsloth                       # lets the dashboard show which model Studio has loaded
     token_env: UNSLOTH_TOKEN
     health_path: /api/settings/systemone
     request_timeout_s: 3600            # first request may download the model
@@ -24,6 +25,7 @@ upstreams:
   # Make the preset first:  uv run python -m systemone_gateway.presets > llama-presets.ini
   llama:
     base_url: http://127.0.0.1:8090
+    kind: llama-router                  # lets the dashboard show the router's loaded models
     health_path: /health
     launch:
       command: ["llama-server", "--models-preset", "llama-presets.ini", "--port", "8090", "--models-max", "2"]
@@ -89,6 +91,7 @@ upstreams:
   # checkpoints that are not MLX, so use an MLX conversion such as mlx-community/clef-4bit, not Cloudflare/clef.
   omlx:
     base_url: http://127.0.0.1:9111     # oMLX's default port; Settings > Server
+    kind: omlx                          # dashboard: loaded models and a link to oMLX's /admin
     token_env: OMLX_API_KEY             # oMLX requires its API key on /v1/* unless you turn that off
     health_path: /health                # open; /v1/models needs the key
     request_timeout_s: 1800             # the first request loads the model

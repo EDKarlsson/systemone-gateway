@@ -32,6 +32,11 @@ class UpstreamConfig(BaseModel):
     # (llama-server router: "/models/unload?wait=1"). `{model}` in the path is replaced by the upstream model
     # (oMLX: "/v1/models/{model}/unload"). Used by the one-large-model rule; see SPEC 3.3.
     unload_path: str | None = None
+    # What the server is, so the dashboard can ask it which models it has loaded (SPEC 3.4). Unset: not asked.
+    kind: Literal["llama-router", "unsloth", "omlx"] | None = None
+    # Link to the server's own web UI on the dashboard. Unset: derived from `kind` (oMLX: <base_url>/admin;
+    # Unsloth Studio and llama-server: <base_url>), else no link.
+    ui_url: str | None = None
 
     def token(self) -> str | None:
         return os.environ.get(self.token_env) if self.token_env else None

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Overview shows live state (#14): each upstream's health (up, starting, exited, stopped, down), the process the
+  gateway launched, and the models the upstream reports loaded (llama-server router, Unsloth Studio, oMLX, chosen
+  with the new optional `kind` on an upstream); each model's gateway state and last error; the resident large model.
+  Refreshes every 5 s. New `GET /admin/api/status`; new upstream options `kind` and `ui_url`.
 - Dashboard shell at `/ui` (#13): Overview, Models, Logs, Hugging Face and Config pages with navigation and a
   sign-in form when an API key is set. Jinja2 templates and htmx 2.0.11 (0BSD) are shipped in the wheel; nothing
   loads from a CDN. New dependency: `jinja2`. Overview and Models show configuration only; live state and the

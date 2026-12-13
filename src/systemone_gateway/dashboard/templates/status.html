@@ -1,0 +1,56 @@
+{# Live state, polled every 5 s by overview.html. `s` is StatusReader.read(). #}
+<h2>Upstreams</h2>
+{% if s.upstreams %}
+<table>
+  <thead><tr><th>Name</th><th>State</th><th>Loaded there now</th><th>Process</th><th>Links</th></tr></thead>
+  <tbody>
+  {% for key, u in s.upstreams.items() %}
+    <tr>
+      <td>{{ key }}<br><code class="small">{{ u.base_url }}</code>
+        {% if u.token_env %}<br><span class="small">token <code>{{ u.token_env }}</code> {{ "set" if u.token_set else "not set" }}</span>{% endif %}</td>
+      <td><span class="badge {{ u.state }}">{{ u.state }}</span>
+        {% if u.state == "stopped" %}<br><span class="small">starts on first request</span>{% endif %}</td>
+      <td>
+        {% if u.loaded is defined and u.loaded.error %}<span class="small warn">{{ u.loaded.error }}</span>
+        {% elif u.loaded is defined %}
+          {% for m in u.loaded.models %}
+            <div>{{ m.name or m.id }}{% if m.name and m.name != m.id %} <span class="small">({{ m.id }})</span>{% endif %}
+              {% if m.state != "loaded" %}<span class="badge starting">{{ m.state }}</span>{% endif %}</div>
+          {% else %}<span class="small">nothing loaded</span>{% endfor %}
+          {% if u.loaded.detail %}<div class="small warn">{{ u.loaded.detail }}</div>{% endif %}
+        {% elif u.healthy %}<span class="small">not reported (set <code>kind</code> on this upstream)</span>
+        {% else %}<span class="small">-</span>{% endif %}
+      </td>
+      <td>{% if u.launched %}pid {{ u.pid }}{% if u.exit_code is not none %}, exit code {{ u.exit_code }}{% endif %}
+          {% else %}<span class="small">not launched by the gateway</span>{% endif %}</td>
+      <td>{% if u.ui_url %}<a href="{{ u.ui_url }}" target="_blank" rel="noopener noreferrer">its UI</a>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No upstreams in use.</p>
+{% endif %}
+
+<h2>Models</h2>
+{% if s.large_model is defined %}
+<p>Large model resident: <strong>{{ s.large_model.resident or "none" }}</strong>
+{% if s.large_model.last_eviction %}<span class="small">(last switch: {{ s.large_model.last_eviction.model }}
+  {{ s.large_model.last_eviction.how }} for {{ s.large_model.last_eviction["for"] }})</span>{% endif %}</p>
+{% endif %}
+<table>
+  <thead><tr><th>Model</th><th>Gateway state (since start)</th><th>Upstream</th><th>Large</th><th>Last error</th></tr></thead>
+  <tbody>
+  {% for m in s.models %}
+    <tr>
+      <td>{{ m.name }}</td>
+      <td><span class="badge {{ m.status }}">{{ m.status }}</span></td>
+      <td>{{ m.upstream or "" }}</td>
+      <td>{% if m.large %}yes{% if s.large_model is defined and s.large_model.resident == m.name %}, resident{% endif %}{% endif %}</td>
+      <td class="small warn">{{ m.error or "" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="note">Gateway state is what the gateway has seen since it started; "Loaded there now" is what each
+upstream reports. Updated every 5 seconds.</p>
