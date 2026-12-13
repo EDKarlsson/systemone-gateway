@@ -22,6 +22,8 @@ The test suite uses a fake upstream (`tests/fake_upstream.py`) and toy deciders 
 
 ## Pull requests
 
+Planned work is in [docs/ROADMAP.md](docs/ROADMAP.md) and tracked as GitHub issues with acceptance criteria; pick one, or open one with the Task template before a larger change.
+
 1. Branch from `main`.
 2. Make the change with tests; run `uv run pytest`.
 3. Open a PR describing what changed, why, and how it was tested.

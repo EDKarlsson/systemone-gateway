@@ -1,0 +1,22 @@
+name: Bug
+description: Something does not work as SPEC.md or the README says
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: Request body, model name, upstream, and the relevant lines from logs/gateway.log (no tokens).
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Version and machine
+      placeholder: systemone-gateway 0.1.0, macOS 26, M-series, 128 GB

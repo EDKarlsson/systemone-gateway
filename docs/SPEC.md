@@ -183,6 +183,12 @@ the next request re-checks or relaunches it.
   `GET /v1/models` marks large models with `"large": true` and, when any is configured, adds
   `"large_model": {"resident": ..., "last_eviction": ...}`.
 
+### 3.4 Dashboard (planned for 0.2.0)
+
+The gateway will serve a web dashboard at `/ui` and its admin API under `/admin/api`, on the same port as
+`/v1/*`. Pages are server-rendered (Jinja2 + htmx) with assets shipped in the wheel, so there is no Node build.
+Security model and phases: [ROADMAP.md](ROADMAP.md). `/v1/*` does not change.
+
 ## 4. Target models
 
 Tested through the gateway on an Apple Silicon Mac (128 GB) on 2026-12-12, with real weights (`systemone-gateway check` and

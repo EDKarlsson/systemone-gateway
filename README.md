@@ -23,7 +23,7 @@ This project aims to create a unified way to server various decision models thro
 - One endpoint, `POST /v1/systemone` (TypeSafe System One shapes). Each request picks its model with `model`; `GET /v1/models` lists them.
 - The gateway routes to servers that already speak System One: Unsloth Studio, llama-server (router mode, native decision GGUFs), the KnowLine front end, the glide-mlx server (GLiDE 27B), and kev.serve (MLX). It can launch them on demand.
 - `systemone_gateway.wrap` serves a model that ships inference code but no server (KnowLine-12B MLX's `knowline_mlx.py`). Needs `uv sync --extra mlx`. A `mock` model needs nothing.
-- Design, API and roadmap: [docs/SPEC.md](docs/SPEC.md).
+- Design and API: [docs/SPEC.md](docs/SPEC.md). Plan and next release: [docs/ROADMAP.md](docs/ROADMAP.md); tasks are [GitHub issues](https://github.com/EDKarlsson/systemone-gateway/issues).
 
 ## Quick start (Apple Silicon Mac)
 

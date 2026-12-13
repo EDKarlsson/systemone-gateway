@@ -1,0 +1,27 @@
+name: Task
+description: A piece of planned work with acceptance criteria (see docs/ROADMAP.md)
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: The problem or goal, in a sentence or two.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What changes. Note what llama-server's router, LocalRouter or an upstream already covers.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: A checklist. Say which items need a real model run and which can use the fake upstream.
+      value: |
+        - [ ] 
+    validations:
+      required: true
