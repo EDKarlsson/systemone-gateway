@@ -1,5 +1,7 @@
-"""usos [--config models.yaml] [--host H] [--port P]"""
+"""usos [--config models.yaml] [--host H] [--port P]
+usos check [--url URL] [--model NAME ...]   (see usos.check)"""
 import argparse
+import sys
 
 import uvicorn
 
@@ -8,6 +10,9 @@ from .config import load
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["check"]:
+        from .check import main as check
+        sys.exit(check(sys.argv[2:]))
     ap = argparse.ArgumentParser(prog="usos", description="Unified System One Server")
     ap.add_argument("--config", default="models.yaml")
     ap.add_argument("--host")
