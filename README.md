@@ -50,6 +50,14 @@ curl -s localhost:8700/v1/systemone -H 'content-type: application/json' -d '{
 
 Question types are `choice`, `noul` (yes/no; the TypeSafe name) and `score`. Use `"model": "mock"` to try the API without loading anything. Logs go to `logs/` next to the config: `logs/usos.log` has one line per request (model, status, time, error) and each upstream's lifecycle; `logs/<upstream>.log` has the output of each server the gateway launched (for example `logs/llama.log`). Watch them with `tail -f logs/*.log`. `--log-dir ""` turns file logging off.
 
+To see which configured models actually answer, run this while the gateway is up:
+
+```bash
+uv run usos check                    # every model, one at a time; or --model kev-4b-gguf --model glide-27b
+```
+
+It sends the example request above to each model and prints `ok`, `missing` (the upstream does not have the model, for example a GGUF not downloaded yet), `down` (upstream not running or failed to launch), or `rejected`, with the answer or the error. Models with a `launch` command are started as they are checked, so the first check of a large model can take minutes. `--json` prints one line per model; the exit status is 0 only if all are `ok`.
+
 Set `USOS_API_KEY` to require `Authorization: Bearer <key>` on `/v1/*`.
 
 ## Tests
