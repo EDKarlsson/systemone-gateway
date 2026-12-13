@@ -13,6 +13,8 @@ The test suite uses a fake upstream (`tests/fake_upstream.py`) and toy deciders 
 
 ## Ground rules
 
+Coding agents and automated reviewers follow [AGENTS.md](AGENTS.md), which expands these rules. To report a security problem, see [SECURITY.md](SECURITY.md); please do not open a public issue for it.
+
 - **The API is fixed by [docs/SPEC.md](docs/SPEC.md).** `POST /v1/systemone` and `GET /v1/models`; the request's `model` field picks the model. Do not add a new request format. If a change needs the contract to move, open an issue first.
 - **Check before building.** llama-server's router mode and LocalRouter already route `/v1/systemone` by model name. Before adding a gateway feature, check whether one of them already covers it, and say what you found in the PR.
 - **No secrets in files.** Tokens are read from environment variables named in the config (`token_env`). Do not commit `models.yaml`, `.env` files or logs.
