@@ -1,5 +1,6 @@
 """usos [--config models.yaml] [--host H] [--port P]
-usos check [--url URL] [--model NAME ...]   (see usos.check)"""
+usos check [--url URL] [--model NAME ...]   (see usos.check)
+usos bench [--set FILE] [--model NAME ...] (see usos.bench)"""
 import argparse
 import sys
 
@@ -13,6 +14,9 @@ def main() -> None:
     if sys.argv[1:2] == ["check"]:
         from .check import main as check
         sys.exit(check(sys.argv[2:]))
+    if sys.argv[1:2] == ["bench"]:
+        from .bench import main as bench
+        sys.exit(bench(sys.argv[2:]))
     ap = argparse.ArgumentParser(prog="usos", description="Unified System One Server")
     ap.add_argument("--config", default="models.yaml")
     ap.add_argument("--host")
