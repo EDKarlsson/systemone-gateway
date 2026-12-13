@@ -170,7 +170,13 @@ the next request re-checks or relaunches it.
   1. its upstream has `unload_path`: POST `{"model": <upstream model>}` there (llama-server router:
      `/models/unload?wait=1`), which frees that model and keeps the server;
   2. else, if the gateway launched that upstream, it stops the upstream's process group (every model on it stops);
-  3. else (a server started by hand, such as Unsloth Studio) it cannot free it, logs a warning and goes on.
+  3. else (a server started by hand with no `unload_path`) it cannot free it, logs a warning and goes on.
+
+  Unsloth Studio (clef): `POST /api/settings/systemone/unload` unloads its resident decision model; Studio holds
+  one decision model at a time, so the route needs no model name. It is owner-only, so `UNSLOTH_TOKEN` must be the
+  Studio owner's key. Studio also unloads a decision model served on llama.cpp or MLX after 300 s without a request
+  (`IDLE_UNLOAD_S`); a PyTorch-served one stays until unloaded. Source: unslothai/unsloth `studio/backend`
+  (`routes/settings.py`, `core/systemone/laya_runtime.py`), read 2026-12-13; not yet tried against a running Studio.
 
   Large models on the same upstream with no `unload_path` are left to that upstream. Requests already running on
   the upstream being freed finish first; switches are serialised, and small models never wait for one.
