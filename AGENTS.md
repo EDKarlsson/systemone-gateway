@@ -1,6 +1,7 @@
 # AGENTS.md
 
 Instructions for coding agents (Codex, Copilot, Claude Code and others) that change or review this repository.
+Claude Code loads this file through `CLAUDE.md`.
 Humans should read [CONTRIBUTING.md](CONTRIBUTING.md) first; this file adds the details an agent needs. Security
 policy and threat model: [SECURITY.md](SECURITY.md).
 
@@ -114,3 +115,18 @@ Leave style and formatting nits alone unless they hide a bug.
 - Flag behaviour changes without a test, and tests that need a real model, GPU, MLX, network or download.
 - Flag a PR description that claims real-model results without naming the model and upstream, or that does not
   say whether it was tested against a real model or only the fake upstream.
+
+## Claude review
+
+Extra calibration for Claude Code Review and the local `/code-review` command. The rules above still apply.
+
+- **Important** means a violation of the Code Review Rules above, a bug that changes a response, status code or
+  process lifecycle, or a secret that can leak. Everything else is a **Nit** at most.
+- Report at most three Nits per review.
+- Back each finding with a `file:line` citation and, for behaviour claims, the input that triggers it. Do not infer
+  behaviour from a name alone.
+- Do not report: formatting or naming (no linter runs in CI), `uv.lock` changes, measured numbers in
+  `docs/BENCH.md`, or wording in docs unless it is wrong or contradicts SPEC.md or SECURITY.md.
+- Docs-only PRs: check that commands, paths, routes and env var names they mention exist in the code, and that
+  they do not contradict SPEC.md, SECURITY.md or this file.
+- Pre-existing problems outside the diff are worth one summary line, not inline comments.
