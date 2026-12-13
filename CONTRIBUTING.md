@@ -26,4 +26,10 @@ The test suite uses a fake upstream (`tests/fake_upstream.py`) and toy deciders 
 2. Make the change with tests; run `uv run pytest`.
 3. Open a PR describing what changed, why, and how it was tested.
 
+## Releases (maintainers)
+
+1. Set `version` in `pyproject.toml` and move the CHANGELOG entry out of "unreleased"; merge that to `main`.
+2. Tag the merge commit `v<version>` and push the tag. `.github/workflows/publish.yml` checks that the tag
+   matches the version, runs the tests, builds, and publishes to PyPI through trusted publishing (no token).
+
 By contributing you agree that your contribution is licensed under the Apache License 2.0 (see [LICENSE](LICENSE)).
