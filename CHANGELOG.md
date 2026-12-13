@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dashboard shell at `/ui` (#13): Overview, Models, Logs, Hugging Face and Config pages with navigation and a
+  sign-in form when an API key is set. Jinja2 templates and htmx 2.0.11 (0BSD) are shipped in the wheel; nothing
+  loads from a CDN. New dependency: `jinja2`. Overview and Models show configuration only; live state and the
+  other pages follow in later issues.
 - Admin API foundation for the dashboard (#12): `/admin/api` and `/ui` behind a local-only guard (Host allow-list,
   Origin and CSRF token checks, API key or session cookie when a key is set, off on non-loopback binds without a
   key). New config `server.dashboard`, `server.allowed_hosts`; new flag `--no-dashboard`. See SPEC 3.4.

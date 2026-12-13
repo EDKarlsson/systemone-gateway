@@ -24,3 +24,16 @@ jobs:
       # The optional `mlx` extra is Apple Silicon only and is not installed here.
       - run: uv sync --locked
       - run: uv run pytest -q
+      # The dashboard's templates and static files must ship in the wheel that publish.yml uploads.
+      - name: Wheel contains dashboard assets
+        run: |
+          uv build --wheel -o dist
+          python3 - <<'PY'
+          import glob, zipfile
+          names = set(zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist())
+          need = [f"systemone_gateway/dashboard/{p}" for p in
+                  ("templates/base.html", "templates/login.html", "static/htmx.min.js", "static/app.css")]
+          missing = [n for n in need if n not in names]
+          assert not missing, missing
+          print("wheel has", len(need), "dashboard assets")
+          PY

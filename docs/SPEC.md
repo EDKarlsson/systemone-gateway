@@ -231,7 +231,11 @@ Every response from these routes carries `X-Frame-Options: DENY`, a CSP with `fr
 | `GET /admin/api/csrf` | Sets the `sog_csrf` cookie and returns the token |
 | `POST /admin/api/login`, `POST /admin/api/logout` | Session cookie when an API key is set |
 | `GET /admin/api/info` | Version, auth mode, server settings, upstreams (no secrets) |
-| `GET /ui` | Placeholder page until the dashboard pages land (#13) |
+| `GET /ui`, `/ui/models`, `/ui/logs`, `/ui/hf`, `/ui/config` | Dashboard pages (Jinja2 + htmx); a sign-in form instead when a key is set and the browser has no session |
+| `GET /ui/static/*` | htmx and the stylesheet, shipped in the package (`src/systemone_gateway/dashboard/static`); nothing is loaded from other hosts |
+
+Pages carry the CSRF token in `hx-headers`, and htmx is configured for the CSP (`allowEval: false`,
+`includeIndicatorStyles: false`, `selfRequestsOnly: true`), so there is no inline script or style.
 
 ## 4. Target models
 

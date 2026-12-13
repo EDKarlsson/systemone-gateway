@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<p>This gateway requires its API key (<code>SYSTEMONE_GATEWAY_API_KEY</code>).</p>
+<form hx-post="/admin/api/login" hx-target="#login-error" hx-swap="innerHTML" class="stack">
+  <label for="key">API key</label>
+  <input id="key" name="key" type="password" autocomplete="current-password" required>
+  <button type="submit">Sign in</button>
+  <p id="login-error" role="alert"></p>
+</form>
+{% endblock %}
