@@ -21,7 +21,7 @@ upstreams:
     unload_path: /api/settings/systemone/unload
 
   # llama-server in router mode over the native decision GGUFs (POST /v1/systemone built in).
-  # Make the preset first:  uv run python -m usos.presets > llama-presets.ini
+  # Make the preset first:  uv run python -m systemone_gateway.presets > llama-presets.ini
   llama:
     base_url: http://127.0.0.1:8090
     health_path: /health
@@ -63,16 +63,16 @@ upstreams:
       cwd: ~/src/glide-mlx             # git clone https://github.com/internet-projects/glide-mlx
       startup_timeout_s: 900
 
-  # KnowLine-12B MLX ships inference code (knowline_mlx.py) but no server, so usos.wrap serves it.
+  # KnowLine-12B MLX ships inference code (knowline_mlx.py) but no server, so systemone_gateway.wrap serves it.
   knowline-12b-mlx:
     base_url: http://127.0.0.1:8791
     health_path: /health
     launch:
-      command: ["uv", "run", "--extra", "mlx", "python", "-m", "usos.wrap", "--port", "8791", "--name", "knowline-12b",
+      command: ["uv", "run", "--extra", "mlx", "python", "-m", "systemone_gateway.wrap", "--port", "8791", "--name", "knowline-12b",
                 "--class", "KnowLine",
                 "--module", "~/.cache/huggingface/hub/models--sergolsub--knowline-12B-MLX-8bit/snapshots/5039cec7745c8d5f118b8b91652d740192bd16e9/knowline_mlx.py",
                 "--model", "~/.cache/huggingface/hub/models--sergolsub--knowline-12B-MLX-8bit/snapshots/5039cec7745c8d5f118b8b91652d740192bd16e9"]
-      cwd: ~/src/unified-system-one-server   # this repo
+      cwd: ~/src/systemone-gateway   # this repo
       startup_timeout_s: 600
 
   # kev's own server; on Apple Silicon it picks MLX automatically (kev-4b model card, "How to use").
@@ -109,7 +109,7 @@ models:
     license: apache-2.0
 
   # GGUF decision models through the llama-server router. Each needs its file on disk first
-  # (`uv run python -m usos.presets` prints the hf download command for any that is missing).
+  # (`uv run python -m systemone_gateway.presets` prints the hf download command for any that is missing).
   kev-4b-gguf:
     backend: systemone_http
     upstream: llama
@@ -151,7 +151,7 @@ models:
   knowline-12b:
     backend: systemone_http
     upstream: knowline-12b-mlx
-    description: KnowLine-12B-Gen1 MLX 8-bit (sergolsub) via knowline_mlx.py and usos.wrap
+    description: KnowLine-12B-Gen1 MLX 8-bit (sergolsub) via knowline_mlx.py and systemone_gateway.wrap
     license: apache-2.0
 
   kev-4b-mlx:

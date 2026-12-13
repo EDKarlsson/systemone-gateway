@@ -1,4 +1,4 @@
-"""usos check against a real gateway (uvicorn in a thread) in front of the fake upstream."""
+"""systemone-gateway check against a real gateway (uvicorn in a thread) in front of the fake upstream."""
 import json
 import sys
 import threading
@@ -9,9 +9,9 @@ import pytest
 import uvicorn
 
 from test_gateway import FAKE, free_port
-from usos.config import Config
-from usos.app import create_app
-from usos.check import classify, main
+from systemone_gateway.config import Config
+from systemone_gateway.app import create_app
+from systemone_gateway.check import classify, main
 
 
 @pytest.fixture

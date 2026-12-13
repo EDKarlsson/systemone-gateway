@@ -5,8 +5,8 @@ import sys
 import httpx
 
 from test_gateway import FAKE, REQ, client_for, free_port
-from usos.app import create_app
-from usos.config import Config
+from systemone_gateway.app import create_app
+from systemone_gateway.config import Config
 
 
 def launched(port: int) -> dict:

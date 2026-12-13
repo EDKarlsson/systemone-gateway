@@ -1,7 +1,7 @@
-# Model comparison (`usos bench`)
+# Model comparison (`systemone-gateway bench`)
 
-`usos bench` sends the same labelled `choice` questions to every model of a running gateway and reports
-accuracy, calibration and latency side by side. See `uv run usos bench --help` for the item format.
+`systemone-gateway bench` sends the same labelled `choice` questions to every model of a running gateway and reports
+accuracy, calibration and latency side by side. See `uv run systemone-gateway bench --help` for the item format.
 
 ## Run of 2026-12-12 (real models, Apple Silicon Mac, 128 GB)
 
@@ -13,7 +13,7 @@ next (the log shows five unloads or stops). Columns:
 - `p_right`: mean probability the model gave the labelled answer. `brier`: mean Brier score over the options (0 is perfect).
 - `cold_s`: the first request, which includes loading the model. `median_s`, `p90_s`: the other requests.
 
-### Bundled sample (`src/usos/bench_sample.json`, 25 items)
+### Bundled sample (`src/systemone_gateway/bench_sample.json`, 25 items)
 
 Routing, sentiment, yes/no and intent questions with unambiguous answers. Every model gets all 25 right, so this set
 checks that a model is wired up and calibrated, not which model is better.
@@ -75,6 +75,6 @@ Notes:
 To reproduce (gateway running on 8700):
 
 ```bash
-uv run usos bench --out sample_rows.csv
-uv run usos bench --set <your set>.json --by-category --out set_rows.csv
+uv run systemone-gateway bench --out sample_rows.csv
+uv run systemone-gateway bench --set <your set>.json --by-category --out set_rows.csv
 ```

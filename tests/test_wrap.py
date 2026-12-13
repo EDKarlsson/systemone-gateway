@@ -3,9 +3,9 @@ from pathlib import Path
 
 import httpx
 
-from usos.app import create_app as create_gateway
-from usos.config import Config
-from usos.wrap import create_app, load_class
+from systemone_gateway.app import create_app as create_gateway
+from systemone_gateway.config import Config
+from systemone_gateway.wrap import create_app, load_class
 
 from test_gateway import FAKE, REQ, free_port  # noqa: F401
 
@@ -37,7 +37,7 @@ async def test_gateway_launches_wrap_as_upstream():
     port = free_port()
     c_ = Config.model_validate({"models": {"toy": {
         "backend": "systemone_http", "base_url": f"http://127.0.0.1:{port}", "health_path": "/health",
-        "launch": {"command": [sys.executable, "-m", "usos.wrap", "--module", TOY, "--class", "Toy",
+        "launch": {"command": [sys.executable, "-m", "systemone_gateway.wrap", "--module", TOY, "--class", "Toy",
                                "--model", "x", "--port", str(port)], "startup_timeout_s": 30}}}})
     app = create_gateway(c_, api_key="")
     async with app.router.lifespan_context(app):

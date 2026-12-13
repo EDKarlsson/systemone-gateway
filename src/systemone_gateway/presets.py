@@ -1,6 +1,6 @@
 """Write a llama-server router preset (INI) for the native decision GGUFs found on this Mac.
 
-    uv run python -m usos.presets > llama-presets.ini
+    uv run python -m systemone_gateway.presets > llama-presets.ini
     llama-server --models-preset llama-presets.ini --port 8090 --models-max 2
 
 llama.cpp serves POST /v1/systemone natively for GGUFs whose metadata declares a decision type (kev, laya, clef,

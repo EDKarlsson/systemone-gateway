@@ -1,26 +1,26 @@
-"""File logging: the gateway's own log (usos.log, rotated) and one file per launched upstream (<upstream>.log)."""
+"""File logging: the gateway's own log (gateway.log, rotated) and one file per launched upstream (<upstream>.log)."""
 import logging
 import logging.handlers
 import re
 from pathlib import Path
 
-log = logging.getLogger("usos")
+log = logging.getLogger("systemone-gateway")
 FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 _file_handler: logging.Handler | None = None
 
 
 def setup(log_dir: str | None, level: int = logging.INFO) -> None:
-    """Log `usos` (and uvicorn's errors) to stderr and, when log_dir is set, to <log_dir>/usos.log."""
+    """Log `systemone-gateway` (and uvicorn's errors) to stderr and, when log_dir is set, to <log_dir>/gateway.log."""
     global _file_handler
     log.setLevel(level)
-    if not any(getattr(h, "_usos_console", False) for h in log.handlers):
+    if not any(getattr(h, "_gateway_console", False) for h in log.handlers):
         console = logging.StreamHandler()
         console.setFormatter(logging.Formatter(FORMAT))
-        console._usos_console = True
+        console._gateway_console = True
         log.addHandler(console)
     if log_dir and _file_handler is None:
         Path(log_dir).mkdir(parents=True, exist_ok=True)
-        _file_handler = logging.handlers.RotatingFileHandler(Path(log_dir) / "usos.log", maxBytes=10_000_000,
+        _file_handler = logging.handlers.RotatingFileHandler(Path(log_dir) / "gateway.log", maxBytes=10_000_000,
                                                              backupCount=5, encoding="utf-8")
         _file_handler.setFormatter(logging.Formatter(FORMAT))
         log.addHandler(_file_handler)

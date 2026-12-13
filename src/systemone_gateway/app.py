@@ -18,7 +18,7 @@ from .schema import BadBackendResponse, SystemOneRequest, check_response
 
 
 def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
-    api_key = api_key if api_key is not None else os.environ.get("USOS_API_KEY") or None
+    api_key = api_key if api_key is not None else os.environ.get("SYSTEMONE_GATEWAY_API_KEY") or None
     registry, upstreams = backends.build_all(cfg)
     gate = LargeModelGate(registry, upstreams)
 
@@ -42,7 +42,7 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
         for u in upstreams.values():
             await u.close()
 
-    app = FastAPI(title="Unified System One Server", lifespan=lifespan)
+    app = FastAPI(title="systemone-gateway", lifespan=lifespan)
     app.state.registry, app.state.upstreams, app.state.gate = registry, upstreams, gate
 
     @app.middleware("http")
@@ -105,6 +105,6 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
             raise fail(request, 503, f"model {name!r} unavailable: {e}") from e
         except BadBackendResponse as e:
             raise fail(request, 502, f"model {name!r} returned an invalid response: {e}") from e
-        return JSONResponse(body, headers={"x-usos-backend": b.kind})
+        return JSONResponse(body, headers={"x-systemone-gateway-backend": b.kind})
 
     return app

@@ -1,6 +1,6 @@
-"""usos check: send one canned System One request to each model of a running gateway and report the result.
+"""systemone-gateway check: send one canned System One request to each model of a running gateway and report the result.
 
-usage: usos check [--url http://127.0.0.1:8700] [--model NAME ...] [--skip NAME ...] [--timeout S] [--json]
+usage: systemone-gateway check [--url http://127.0.0.1:8700] [--model NAME ...] [--skip NAME ...] [--timeout S] [--json]
 
 Models are checked one at a time, so a launch-on-first-request upstream loads one model at a time.
 Each result is one of:
@@ -10,7 +10,7 @@ Each result is one of:
   rejected  4xx/5xx other than 503 (the model refused the canned request, or is not a decision model)
   error     the gateway itself could not be reached, or answered with something unexpected
 The exit status is 0 only if every checked model is ok. --json prints one object per model instead of a table.
-The API key, if the gateway needs one, is read from USOS_API_KEY.
+The API key, if the gateway needs one, is read from SYSTEMONE_GATEWAY_API_KEY.
 """
 import argparse
 import json
@@ -100,15 +100,15 @@ def table(results: list[dict]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="usos check", description=__doc__.split("\n\n")[0])
-    ap.add_argument("--url", default=os.environ.get("USOS_URL", "http://127.0.0.1:8700"))
+    ap = argparse.ArgumentParser(prog="systemone-gateway check", description=__doc__.split("\n\n")[0])
+    ap.add_argument("--url", default=os.environ.get("SYSTEMONE_GATEWAY_URL", "http://127.0.0.1:8700"))
     ap.add_argument("--model", action="append", help="check only this model (repeatable); default: all")
     ap.add_argument("--skip", action="append", default=[], help="do not check this model (repeatable)")
     ap.add_argument("--timeout", type=float, default=1800, help="seconds per model, including launch (default 1800)")
     ap.add_argument("--json", action="store_true", help="print JSON lines instead of a table")
     a = ap.parse_args(argv)
 
-    headers = {"authorization": f"Bearer {k}"} if (k := os.environ.get("USOS_API_KEY")) else {}
+    headers = {"authorization": f"Bearer {k}"} if (k := os.environ.get("SYSTEMONE_GATEWAY_API_KEY")) else {}
     with httpx.Client(base_url=a.url, headers=headers, timeout=a.timeout) as client:
         try:
             r = client.get("/v1/models", timeout=10)
@@ -117,11 +117,11 @@ def main(argv: list[str] | None = None) -> int:
             configured = [m["name"] for m in listed]
             fake = {m["name"] for m in listed if m.get("backend") == "mock"}
         except (httpx.HTTPError, ValueError, KeyError) as e:
-            print(f"usos check: cannot list models at {a.url}/v1/models: {e}", file=sys.stderr)
+            print(f"systemone-gateway check: cannot list models at {a.url}/v1/models: {e}", file=sys.stderr)
             return 2
         unknown = [m for m in (a.model or []) if m not in configured]
         if unknown:
-            print(f"usos check: not configured: {', '.join(unknown)}; configured: {', '.join(configured)}",
+            print(f"systemone-gateway check: not configured: {', '.join(unknown)}; configured: {', '.join(configured)}",
                   file=sys.stderr)
             return 2
         names = [m for m in (a.model or configured) if m not in a.skip]

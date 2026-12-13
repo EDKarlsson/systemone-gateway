@@ -1,4 +1,4 @@
-# Unified System One Model Server
+# systemone-gateway
 
 ## Overview
 
@@ -22,7 +22,7 @@ This project aims to create a unified way to server various decision models thro
 
 - One endpoint, `POST /v1/systemone` (TypeSafe System One shapes). Each request picks its model with `model`; `GET /v1/models` lists them.
 - The gateway routes to servers that already speak System One: Unsloth Studio, llama-server (router mode, native decision GGUFs), the KnowLine front end, the glide-mlx server (GLiDE 27B), and kev.serve (MLX). It can launch them on demand.
-- `usos.wrap` serves a model that ships inference code but no server (KnowLine-12B MLX's `knowline_mlx.py`). Needs `uv sync --extra mlx`. A `mock` model needs nothing.
+- `systemone_gateway.wrap` serves a model that ships inference code but no server (KnowLine-12B MLX's `knowline_mlx.py`). Needs `uv sync --extra mlx`. A `mock` model needs nothing.
 - Design, API and roadmap: [docs/SPEC.md](docs/SPEC.md).
 
 ## Quick start (Apple Silicon Mac)
@@ -31,9 +31,9 @@ This project aims to create a unified way to server various decision models thro
 uv sync
 cp models.example.yaml models.yaml                      # edit: drop upstreams you don't use
 hf download ggml-org/Kev-4B-GGUF Kev-4B-Q8_0.gguf       # a 4.5 GB decision GGUF for the example below
-uv run python -m usos.presets > llama-presets.ini       # GGUF decision models found on disk, for llama-server
+uv run python -m systemone_gateway.presets > llama-presets.ini       # GGUF decision models found on disk, for llama-server
 export UNSLOTH_TOKEN=...                                # if your Unsloth server needs one
-uv run usos --config models.yaml                        # http://127.0.0.1:8700
+uv run systemone-gateway --config models.yaml                        # http://127.0.0.1:8700
 ```
 
 ```bash
@@ -48,23 +48,23 @@ curl -s localhost:8700/v1/systemone -H 'content-type: application/json' -d '{
 }'
 ```
 
-Question types are `choice`, `noul` (yes/no; the TypeSafe name) and `score`. Use `"model": "mock"` to try the API without loading anything. Logs go to `logs/` next to the config: `logs/usos.log` has one line per request (model, status, time, error) and each upstream's lifecycle; `logs/<upstream>.log` has the output of each server the gateway launched (for example `logs/llama.log`). Watch them with `tail -f logs/*.log`. `--log-dir ""` turns file logging off.
+Question types are `choice`, `noul` (yes/no; the TypeSafe name) and `score`. Use `"model": "mock"` to try the API without loading anything. Logs go to `logs/` next to the config: `logs/gateway.log` has one line per request (model, status, time, error) and each upstream's lifecycle; `logs/<upstream>.log` has the output of each server the gateway launched (for example `logs/llama.log`). Watch them with `tail -f logs/*.log`. `--log-dir ""` turns file logging off.
 
 To see which configured models actually answer, run this while the gateway is up:
 
 ```bash
-uv run usos check                    # every model, one at a time; or --model kev-4b-gguf --model glide-27b
+uv run systemone-gateway check                    # every model, one at a time; or --model kev-4b-gguf --model glide-27b
 ```
 
 It sends the example request above to each model and prints `ok`, `missing` (the upstream does not have the model, for example a GGUF not downloaded yet), `down` (upstream not running or failed to launch), or `rejected`, with the answer or the error. Models with a `launch` command are started as they are checked, so the first check of a large model can take minutes. `--json` prints one line per model; the exit status is 0 only if all are `ok`.
 
-To compare models on the same questions, run `usos bench`. It asks every model a set of labelled `choice` questions (a small bundled sample by default, or your own with `--set FILE`) and prints accuracy, calibration and latency per model; `--by-category` adds accuracy per item group and `--out` writes every answer to CSV. Results of a run on all nine models: [docs/BENCH.md](docs/BENCH.md).
+To compare models on the same questions, run `systemone-gateway bench`. It asks every model a set of labelled `choice` questions (a small bundled sample by default, or your own with `--set FILE`) and prints accuracy, calibration and latency per model; `--by-category` adds accuracy per item group and `--out` writes every answer to CSV. Results of a run on all nine models: [docs/BENCH.md](docs/BENCH.md).
 
-Set `USOS_API_KEY` to require `Authorization: Bearer <key>` on `/v1/*`.
+Set `SYSTEMONE_GATEWAY_API_KEY` to require `Authorization: Bearer <key>` on `/v1/*`.
 
 ## Model licenses
 
-usos itself is Apache-2.0 (see [LICENSE](LICENSE)). The models it routes to have their own licenses, taken from each Hugging Face repo's `license` tag:
+systemone-gateway itself is Apache-2.0 (see [LICENSE](LICENSE)). The models it routes to have their own licenses, taken from each Hugging Face repo's `license` tag:
 
 | Model (`model` name) | Hugging Face repo | License |
 |---|---|---|

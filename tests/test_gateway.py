@@ -5,8 +5,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from usos.app import create_app
-from usos.config import Config
+from systemone_gateway.app import create_app
+from systemone_gateway.config import Config
 
 FAKE = str(Path(__file__).with_name("fake_upstream.py"))
 
@@ -50,7 +50,7 @@ async def test_mock_answers_every_question(mock_client):
     assert abs(sum(a["team"]["probabilities"].values()) - 1) < 0.01
     assert 0 <= a["urgent"]["noul"] <= 1
     assert a["tone"]["type"] == "score"
-    assert r.headers["x-usos-backend"] == "mock"
+    assert r.headers["x-systemone-gateway-backend"] == "mock"
     assert r.headers["x-typesafe-request-id"]
 
 
@@ -105,7 +105,7 @@ async def test_systemone_http_launches_proxies_and_stops():
             assert body["model"] == "kev-4b"                   # public name reported back
             assert body["upstream_saw_model"] == "kev-latest"  # upstream name sent on
             assert body["answers"]["team"]["choice"] == "billing"
-            assert r.headers["x-usos-backend"] == "systemone_http"
+            assert r.headers["x-systemone-gateway-backend"] == "systemone_http"
             r = await c.post("/v1/systemone", json={**REQ, "state": "reject me"})
             assert r.status_code == 422 and "refused by upstream" in r.text
             proc = up.proc
@@ -166,7 +166,7 @@ async def test_shared_upstream_launches_once_and_sends_token(monkeypatch):
 
 
 def test_unknown_upstream_is_rejected():
-    from usos.config import validate
+    from systemone_gateway.config import validate
     c_ = Config.model_validate({"models": {"x": {"backend": "systemone_http", "upstream": "nope"}}})
     with pytest.raises(ValueError, match="not in upstreams"):
         validate(c_)
@@ -174,7 +174,7 @@ def test_unknown_upstream_is_rejected():
 
 async def test_missing_launch_binary_is_503():
     models = {"m": {"backend": "systemone_http", "base_url": f"http://127.0.0.1:{free_port()}",
-                    "launch": {"command": ["definitely-not-a-real-binary-usos"], "startup_timeout_s": 5}}}
+                    "launch": {"command": ["definitely-not-a-real-binary-gateway"], "startup_timeout_s": 5}}}
     app = create_app(cfg(models, default="m"), api_key="")
     async with app.router.lifespan_context(app):
         async with await client_for(app) as c:
@@ -183,16 +183,16 @@ async def test_missing_launch_binary_is_503():
 
 
 def test_example_config_loads():
-    from usos.config import load
+    from systemone_gateway.config import load
     c_ = load(Path(__file__).parent.parent / "models.example.yaml")
-    from usos.backends import build_all
+    from systemone_gateway.backends import build_all
     backends_, upstreams = build_all(c_)
     assert set(upstreams) == {"unsloth", "llama", "knowline", "knowline-q8", "glide", "knowline-12b-mlx", "kev-mlx"}
     assert backends_["laya"].upstream is backends_["kev-4b"].upstream
 
 
 def test_presets_render(tmp_path):
-    from usos import presets
+    from systemone_gateway import presets
     ini = presets.render({"kev-9b": "/x/Kev-9B-Q8_0.gguf"})
     assert "[kev-9b]\nmodel = /x/Kev-9B-Q8_0.gguf" in ini
     assert "; [laya-gguf] not found on disk" in ini and "cache-ram = 0" in ini
@@ -200,7 +200,7 @@ def test_presets_render(tmp_path):
 
 async def test_logs_requests_and_upstream_output(tmp_path):
     import logging
-    from usos import logs
+    from systemone_gateway import logs
     port = free_port()
     c_ = Config.model_validate({
         "server": {"default_model": "kev-4b", "log_dir": str(tmp_path)},
@@ -218,7 +218,7 @@ async def test_logs_requests_and_upstream_output(tmp_path):
             assert (await c.post("/v1/systemone", json={"state": "x", "questions": {}})).status_code == 422
     for h in logs.log.handlers:
         h.flush()
-    text = (tmp_path / "usos.log").read_text()
+    text = (tmp_path / "gateway.log").read_text()
     assert "upstream model:kev-4b: ready after" in text
     assert "POST /v1/systemone 200" in text and "model=kev-4b" in text
     assert "POST /v1/systemone 404" in text and "unknown model 'nope'" in text
@@ -233,7 +233,7 @@ async def test_logs_requests_and_upstream_output(tmp_path):
 
 
 def test_load_defaults_log_dir_next_to_config(tmp_path):
-    from usos.config import load
+    from systemone_gateway.config import load
     p = tmp_path / "m.yaml"
     p.write_text("models: {mock: {backend: mock}}\n")
     assert load(p).server.log_dir == str((tmp_path / "logs").resolve())
@@ -243,7 +243,7 @@ def test_load_defaults_log_dir_next_to_config(tmp_path):
 
 def test_launch_expands_home_in_command_args():
     import os
-    from usos.config import LaunchConfig
+    from systemone_gateway.config import LaunchConfig
     lc = LaunchConfig(command=["serve", "~/models/x.gguf", "--name", "a~b"], cwd="~/src")
     home = os.path.expanduser("~")
     assert lc.resolved_command() == ["serve", f"{home}/models/x.gguf", "--name", "a~b"]

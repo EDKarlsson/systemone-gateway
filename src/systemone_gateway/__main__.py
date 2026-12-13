@@ -1,6 +1,6 @@
-"""usos [--config models.yaml] [--host H] [--port P]
-usos check [--url URL] [--model NAME ...]   (see usos.check)
-usos bench [--set FILE] [--model NAME ...] (see usos.bench)"""
+"""systemone-gateway [--config models.yaml] [--host H] [--port P]
+systemone-gateway check [--url URL] [--model NAME ...]   (see systemone_gateway.check)
+systemone-gateway bench [--set FILE] [--model NAME ...] (see systemone_gateway.bench)"""
 import argparse
 import sys
 
@@ -17,7 +17,7 @@ def main() -> None:
     if sys.argv[1:2] == ["bench"]:
         from .bench import main as bench
         sys.exit(bench(sys.argv[2:]))
-    ap = argparse.ArgumentParser(prog="usos", description="Unified System One Server")
+    ap = argparse.ArgumentParser(prog="systemone-gateway", description="systemone-gateway: one endpoint for many System One decision models")
     ap.add_argument("--config", default="models.yaml")
     ap.add_argument("--host")
     ap.add_argument("--port", type=int)
