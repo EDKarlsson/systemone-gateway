@@ -68,7 +68,7 @@ class Upstream:
                  f", output to {self.log_path}" if self.log_path else "")
         try:
             self.proc = await asyncio.create_subprocess_exec(
-                *lc.command, cwd=lc.resolved_cwd(), env={**os.environ, **lc.env},
+                *lc.resolved_command(), cwd=lc.resolved_cwd(), env={**os.environ, **lc.env},
                 stdout=out, stderr=asyncio.subprocess.STDOUT if out else None,
                 start_new_session=True)        # own process group, so stop() also ends its children
         except OSError as e:

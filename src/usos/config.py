@@ -16,6 +16,10 @@ class LaunchConfig(BaseModel):
     def resolved_cwd(self) -> str | None:
         return os.path.expanduser(self.cwd) if self.cwd else None
 
+    def resolved_command(self) -> list[str]:
+        """The command with a leading `~` in each argument expanded, so configs need no absolute home paths."""
+        return [os.path.expanduser(a) if a.startswith("~") else a for a in self.command]
+
 
 class UpstreamConfig(BaseModel):
     """A System One server that one or more models are served by (kev.serve, Unsloth, a llama-server router, ...)."""

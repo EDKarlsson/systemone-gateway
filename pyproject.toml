@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-authors = [{ name = "Erik Karlsson" }]
+authors = [{ name = "EDKarlsson" }]
 keywords = ["decision-models", "system-one", "typesafe", "llm", "gateway", "mlx", "llama.cpp"]
 classifiers = [
     "Development Status :: 3 - Alpha",

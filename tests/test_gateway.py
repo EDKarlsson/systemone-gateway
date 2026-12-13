@@ -239,3 +239,12 @@ def test_load_defaults_log_dir_next_to_config(tmp_path):
     assert load(p).server.log_dir == str((tmp_path / "logs").resolve())
     p.write_text("server: {log_dir: ''}\nmodels: {mock: {backend: mock}}\n")
     assert not load(p).server.log_dir
+
+
+def test_launch_expands_home_in_command_args():
+    import os
+    from usos.config import LaunchConfig
+    lc = LaunchConfig(command=["serve", "~/models/x.gguf", "--name", "a~b"], cwd="~/src")
+    home = os.path.expanduser("~")
+    assert lc.resolved_command() == ["serve", f"{home}/models/x.gguf", "--name", "a~b"]
+    assert lc.resolved_cwd() == f"{home}/src"

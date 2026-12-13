@@ -1,5 +1,6 @@
 # Copy to models.yaml and edit. See docs/SPEC.md section 3.
-# Every upstream below is a server Erik has already run for writ's decider eval (writ/eval/decider/runner).
+# A leading ~ is expanded in `cwd` and in each `command` argument. Every upstream below has run on an Apple Silicon
+# Mac; drop the ones you do not use.
 server:
   host: 127.0.0.1
   port: 8700
@@ -7,7 +8,7 @@ server:
 
 upstreams:
   # Unsloth Studio: serves the original safetensors and loads a model on its first request.
-  # Model names from its GET /api/settings/systemone (writ decide.py, 2026-11-10). Start it yourself.
+  # Model names are the ones its GET /api/settings/systemone lists. Start it yourself.
   unsloth:
     base_url: http://127.0.0.1:8888
     token_env: UNSLOTH_TOKEN
@@ -32,12 +33,14 @@ upstreams:
     unload_path: /models/unload?wait=1
 
   # KnowLine-31B: not a native llama.cpp decision model, so PelaAI's front end sits on a llama-server.
+  # serve_knowline_gguf.sh starts llama-server on the GGUF and the front end (knowline_server.py) on top; set `cwd` to
+  # the folder that holds both.
   knowline:
     base_url: http://127.0.0.1:8080
     launch:
       command: ["bash", "serve_knowline_gguf.sh",
-                "/Users/dank/.lmstudio/models/mradermacher/KnowLine-31B-Gen1-GGUF/KnowLine-31B-Gen1.Q4_K_S.gguf", "8080"]
-      cwd: ~/git/ai-workspace/projects/writ/eval/decider/runner/knowline
+                "~/.lmstudio/models/mradermacher/KnowLine-31B-Gen1-GGUF/KnowLine-31B-Gen1.Q4_K_S.gguf", "8080"]
+      cwd: ~/src/knowline-frontend
       startup_timeout_s: 900
 
   # Same front end on the Q8_0 GGUF (HF cache), on its own port so both quants can be configured.
@@ -45,8 +48,8 @@ upstreams:
     base_url: http://127.0.0.1:8082
     launch:
       command: ["bash", "serve_knowline_gguf.sh",
-                "/Users/dank/.cache/huggingface/hub/models--mradermacher--KnowLine-31B-Gen1-GGUF/snapshots/c177e3b5b5c1c5f84ff41dab92dc844572100c69/KnowLine-31B-Gen1.Q8_0.gguf", "8082"]
-      cwd: ~/git/ai-workspace/projects/writ/eval/decider/runner/knowline
+                "~/.cache/huggingface/hub/models--mradermacher--KnowLine-31B-Gen1-GGUF/snapshots/c177e3b5b5c1c5f84ff41dab92dc844572100c69/KnowLine-31B-Gen1.Q8_0.gguf", "8082"]
+      cwd: ~/src/knowline-frontend
       startup_timeout_s: 900
 
   # GLiDE 27B on MLX with NetProjects' server (glide-mlx README, "Use"). GET /health is 503 until loaded.
@@ -56,8 +59,8 @@ upstreams:
     launch:
       command: ["uv", "run", "--no-project", "--python", "3.12", "--with-requirements", "requirements.txt",
                 "python", "-m", "glide_mlx.server", "--port", "8790", "--model",
-                "/Users/dank/.cache/huggingface/hub/models--netprojects--GLiDE-27B-MLX-8bit/snapshots/b056a133039fcf04d57bc2b2e801e58f5ca6dc77"]
-      cwd: ~/git/github/glide-mlx
+                "~/.cache/huggingface/hub/models--netprojects--GLiDE-27B-MLX-8bit/snapshots/b056a133039fcf04d57bc2b2e801e58f5ca6dc77"]
+      cwd: ~/src/glide-mlx             # git clone https://github.com/internet-projects/glide-mlx
       startup_timeout_s: 900
 
   # KnowLine-12B MLX ships inference code (knowline_mlx.py) but no server, so usos.wrap serves it.
@@ -67,9 +70,9 @@ upstreams:
     launch:
       command: ["uv", "run", "--extra", "mlx", "python", "-m", "usos.wrap", "--port", "8791", "--name", "knowline-12b",
                 "--class", "KnowLine",
-                "--module", "/Users/dank/.cache/huggingface/hub/models--sergolsub--knowline-12B-MLX-8bit/snapshots/5039cec7745c8d5f118b8b91652d740192bd16e9/knowline_mlx.py",
-                "--model", "/Users/dank/.cache/huggingface/hub/models--sergolsub--knowline-12B-MLX-8bit/snapshots/5039cec7745c8d5f118b8b91652d740192bd16e9"]
-      cwd: ~/git/ai-workspace/projects/unified-system-one-server
+                "--module", "~/.cache/huggingface/hub/models--sergolsub--knowline-12B-MLX-8bit/snapshots/5039cec7745c8d5f118b8b91652d740192bd16e9/knowline_mlx.py",
+                "--model", "~/.cache/huggingface/hub/models--sergolsub--knowline-12B-MLX-8bit/snapshots/5039cec7745c8d5f118b8b91652d740192bd16e9"]
+      cwd: ~/src/unified-system-one-server   # this repo
       startup_timeout_s: 600
 
   # kev's own server; on Apple Silicon it picks MLX automatically (kev-4b model card, "How to use").
@@ -77,7 +80,7 @@ upstreams:
     base_url: http://127.0.0.1:8008
     launch:
       command: ["uv", "run", "--extra", "serve", "python", "-m", "kev.serve", "--run", "jaredpalmer/kev-4b", "--port", "8008"]
-      cwd: ~/git/kev                   # git clone https://github.com/jaredpalmer/kev.git
+      cwd: ~/src/kev                   # git clone https://github.com/jaredpalmer/kev.git
       startup_timeout_s: 900
 
 models:

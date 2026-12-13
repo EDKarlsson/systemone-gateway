@@ -3,7 +3,7 @@
 usage: usos bench [--set FILE] [--url URL] [--model NAME ...] [--skip NAME ...] [--limit N] [--out FILE.csv]
                   [--by-category] [--json]
 
-The set is a JSON list, or an object with an "items" list (the format of writ's eval/decider sets). Each item:
+The set is a JSON list, or an object with an "items" list (item fields as below). Each item:
     {"id": "...", "state": "text the model reads", "question": "instructions",
      "options": ["billing", "shipping"], "answer": 0, "keys": true, "category": "optional group name"}
 `options` become the `criteria` of one `choice` question. With "keys": true the options are the criteria keys
