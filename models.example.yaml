@@ -13,6 +13,11 @@ upstreams:
     token_env: UNSLOTH_TOKEN
     health_path: /api/settings/systemone
     request_timeout_s: 3600            # first request may download the model
+    # Frees Unsloth's resident decision model (it holds one at a time) when another large model is needed.
+    # Owner-only route in Unsloth Studio (studio/backend/routes/settings.py, unslothai/unsloth main 2026-12-12);
+    # it takes no body, so the {"model": ...} the gateway sends is ignored. Unsloth also unloads a llama.cpp or
+    # MLX decision model by itself after 300 s idle (IDLE_UNLOAD_S in core/systemone/laya_runtime.py).
+    unload_path: /api/settings/systemone/unload
 
   # llama-server in router mode over the native decision GGUFs (POST /v1/systemone built in).
   # Make the preset first:  uv run python -m usos.presets > llama-presets.ini
