@@ -58,6 +58,8 @@ uv run usos check                    # every model, one at a time; or --model ke
 
 It sends the example request above to each model and prints `ok`, `missing` (the upstream does not have the model, for example a GGUF not downloaded yet), `down` (upstream not running or failed to launch), or `rejected`, with the answer or the error. Models with a `launch` command are started as they are checked, so the first check of a large model can take minutes. `--json` prints one line per model; the exit status is 0 only if all are `ok`.
 
+To compare models on the same questions, run `usos bench`. It asks every model a set of labelled `choice` questions (a small bundled sample by default, or your own with `--set FILE`) and prints accuracy, calibration and latency per model; `--by-category` adds accuracy per item group and `--out` writes every answer to CSV. Results of a run on all nine models: [docs/BENCH.md](docs/BENCH.md).
+
 Set `USOS_API_KEY` to require `Authorization: Bearer <key>` on `/v1/*`.
 
 ## Model licenses
