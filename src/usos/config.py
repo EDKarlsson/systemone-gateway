@@ -24,6 +24,9 @@ class UpstreamConfig(BaseModel):
     token_env: str | None = None          # name of the env var holding a Bearer token; never the token itself
     health_path: str = "/v1/models"       # GET that answers 200 once the server is ready (llama-server: /health)
     request_timeout_s: float = 300
+    # POST here with {"model": <upstream model>} to free one model's memory without stopping the server
+    # (llama-server router: "/models/unload?wait=1"). Used by the one-large-model rule; see SPEC 3.3.
+    unload_path: str | None = None
 
     def token(self) -> str | None:
         return os.environ.get(self.token_env) if self.token_env else None
@@ -32,6 +35,7 @@ class UpstreamConfig(BaseModel):
 class ModelConfig(BaseModel):
     backend: str
     start: Literal["lazy", "eager"] = "lazy"
+    large: bool = False                   # at most one large model is resident at a time (SPEC 3.3)
     description: str = ""
     license: str | None = None
     # systemone_http: either name a shared upstream, or give base_url (and optionally launch, token_env) inline

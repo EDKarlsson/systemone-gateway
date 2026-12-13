@@ -22,6 +22,9 @@ upstreams:
     launch:
       command: ["llama-server", "--models-preset", "llama-presets.ini", "--port", "8090", "--models-max", "2"]
       startup_timeout_s: 120
+    # Lets the one-large-model rule free a single GGUF here without stopping the router (llama-server README,
+    # POST /models/unload). Only used if a model on this upstream has `large: true`.
+    unload_path: /models/unload?wait=1
 
   # KnowLine-31B: not a native llama.cpp decision model, so PelaAI's front end sits on a llama-server.
   knowline:
@@ -80,6 +83,7 @@ models:
     license: apache-2.0
   clef:
     backend: systemone_http
+    large: true                        # one large model resident at a time (SPEC 3.3)
     upstream: unsloth
     description: Clef 27B (Cloudflare/clef) via Unsloth
     license: apache-2.0
@@ -116,12 +120,14 @@ models:
 
   knowline-31b:
     backend: systemone_http
+    large: true                        # one large model resident at a time (SPEC 3.3)
     upstream: knowline
     description: KnowLine-31B-Gen1 Q4_K_S GGUF behind PelaAI's front end
     license: apache-2.0
 
   knowline-31b-q8:
     backend: systemone_http
+    large: true                        # one large model resident at a time (SPEC 3.3)
     upstream: knowline-q8
     upstream_model: knowline-31b
     description: KnowLine-31B-Gen1 Q8_0 GGUF behind PelaAI's front end
@@ -129,6 +135,7 @@ models:
 
   glide-27b:
     backend: systemone_http
+    large: true                        # one large model resident at a time (SPEC 3.3)
     upstream: glide
     description: GLiDE 27B MLX 8-bit (netprojects/GLiDE-27B-MLX-8bit) via glide-mlx
     license: fastino-community
