@@ -1,4 +1,4 @@
-# Unified System One Server: API and architecture spec (v0.1)
+# systemone-gateway: API and architecture spec (v0.1)
 
 Status: draft, 2026-12-12.
 
@@ -72,13 +72,13 @@ Backends may add extra fields (for example laya's `abstain`, `prediction_set`,
 field must ignore it.
 
 Response headers: `x-typesafe-request-id` (echoed if the client sent one,
-generated otherwise) and `x-usos-backend` (the backend that answered).
+generated otherwise) and `x-systemone-gateway-backend` (the backend that answered).
 
 Errors:
 
 | Status | When |
 |---|---|
-| 401 | `USOS_API_KEY` is set and the `Authorization: Bearer` header is missing or wrong |
+| 401 | `SYSTEMONE_GATEWAY_API_KEY` is set and the `Authorization: Bearer` header is missing or wrong |
 | 404 | `model` is not a configured name |
 | 422 | the request does not validate, or the backend refused it (its message is passed on) |
 | 502 | the backend returned something that is not a valid response |
@@ -111,7 +111,7 @@ app ──HTTP──▶ gateway (FastAPI, default 127.0.0.1:8700)
                  │                      ├─ llama-server router :8090 native decision GGUFs (kev-9b, ...)
                  │                      ├─ KnowLine front end :8080  PelaAI front end on a llama-server
                  │                      ├─ glide-mlx server :8790    GLiDE 27B on MLX
-                 │                      ├─ usos.wrap :8791           KnowLine-12B MLX (knowline_mlx.py)
+                 │                      ├─ systemone_gateway.wrap :8791           KnowLine-12B MLX (knowline_mlx.py)
                  │                      └─ kev.serve :8008           kev-4b on MLX
                  └─ mock                 deterministic answers, for tests and client development
 ```
@@ -121,7 +121,7 @@ front end, LocalRouter). So the gateway does not load models itself; it is one f
 door that routes by name, starts servers on demand, and normalises errors.
 
 A model that ships inference code but no server (knowline_mlx.py has a `KnowLine` class and a one-shot CLI only)
-gets one from `usos.wrap`: a small System One server around any class with `from_pretrained(path)` and
+gets one from `systemone_gateway.wrap`: a small System One server around any class with `from_pretrained(path)` and
 `decide(state, questions)`. It runs as its own process, launched like any other upstream, so a large MLX model's
 memory is released when the process stops and a crash does not take the gateway down. Model calls run on one worker
 thread, as glide-mlx's server does, because MLX streams are per thread.
@@ -130,7 +130,7 @@ llama.cpp matters most here. Its README (tools/server, master, read 2026-12-12) 
 `/v1/systemone` natively for GGUFs whose metadata declares a decision type (kev, laya, clef, nimble, ...), and that
 its **router mode** loads and unloads several models on demand with LRU limits (`--models-max`,
 `--models-memory-margin`). That already covers memory management for GGUF decision models, so the gateway leaves it
-to the router instead of re-implementing it. `python -m usos.presets` writes the router's preset file from the GGUFs
+to the router instead of re-implementing it. `python -m systemone_gateway.presets` writes the router's preset file from the GGUFs
 found in `~/.cache/huggingface/hub` and `~/.lmstudio/models`.
 
 ### 3.1 Configuration (`models.yaml`)
@@ -164,8 +164,8 @@ the next request re-checks or relaunches it.
 - An upstream with `launch` starts on the first request for any of its models (`start: eager` starts it at boot),
   waits for `health_path` to answer 200, and is stopped with its process group when the gateway exits.
 - Memory inside one llama-server router: its own LRU limits (`--models-max`, `--models-memory-margin`). Unsloth
-  manages its own. Neither can see models held by *other* processes (glide-mlx, the KnowLine front end, usos.wrap).
-- One large model at a time (v0.2, `src/usos/residency.py`): models with `large: true` are resident one at a time.
+  manages its own. Neither can see models held by *other* processes (glide-mlx, the KnowLine front end, systemone_gateway.wrap).
+- One large model at a time (v0.2, `src/systemone_gateway/residency.py`): models with `large: true` are resident one at a time.
   Before a large model answers, the gateway frees the previous large model if it was a different one:
   1. its upstream has `unload_path`: POST `{"model": <upstream model>}` there (llama-server router:
      `/models/unload?wait=1`), which frees that model and keeps the server;
@@ -185,8 +185,8 @@ the next request re-checks or relaunches it.
 
 ## 4. Target models
 
-Tested through the gateway on an Apple Silicon Mac (128 GB) on 2026-12-12, with real weights (`usos check` and
-`usos bench`, see [BENCH.md](BENCH.md)):
+Tested through the gateway on an Apple Silicon Mac (128 GB) on 2026-12-12, with real weights (`systemone-gateway check` and
+`systemone-gateway bench`, see [BENCH.md](BENCH.md)):
 
 | Public name | Served by | Status | License |
 |---|---|---|---|
@@ -194,7 +194,7 @@ Tested through the gateway on an Apple Silicon Mac (128 GB) on 2026-12-12, with 
 | kev-4b-gguf | llama-server router, ggml-org/Kev-4B-GGUF Q8_0 | ok | Apache-2.0 |
 | knowline-31b | PelaAI front end + llama-server, Q4_K_S GGUF | ok | Apache-2.0 |
 | glide-27b | glide-mlx server, netprojects/GLiDE-27B-MLX-8bit | ok | Fastino Community License |
-| knowline-12b | `usos.wrap` + knowline_mlx.py, sergolsub/knowline-12B-MLX-8bit | ok | Apache-2.0 |
+| knowline-12b | `systemone_gateway.wrap` + knowline_mlx.py, sergolsub/knowline-12B-MLX-8bit | ok | Apache-2.0 |
 | kev-9b, laya, clef, nimble GGUFs | llama-server router | configured, not run (GGUFs not downloaded) | as above |
 | knowline-31b-q8 | PelaAI front end + llama-server, Q8_0 GGUF | configured, not run | Apache-2.0 |
 | kev-4b-mlx | kev.serve (MLX) | configured, not run | Apache-2.0 |
@@ -204,4 +204,4 @@ Tested through the gateway on an Apple Silicon Mac (128 GB) on 2026-12-12, with 
 1. Should the gateway normalise extras (for example map laya's `route` onto every model), or only pass them through? v0.1 passes through.
 2. Overlap: llama-server's router and LocalRouter already route `/v1/systemone` by model name. This gateway's value is one front door across *different* runtimes (Unsloth, llama.cpp, MLX, custom front ends). If everything ends up as GGUF, the router alone may be enough.
 3. Memory budget on the target Mac for large models served outside llama.cpp.
-3. Bind to 127.0.0.1 only, or to the LAN? v0.1 binds to localhost; set `USOS_API_KEY` before binding wider.
+3. Bind to 127.0.0.1 only, or to the LAN? v0.1 binds to localhost; set `SYSTEMONE_GATEWAY_API_KEY` before binding wider.

@@ -1,6 +1,6 @@
-# Contributing to usos
+# Contributing to systemone-gateway
 
-Thanks for helping. usos is a small gateway, so the bar for changes is: keep the public contract stable and keep it testable without real models.
+Thanks for helping. systemone-gateway is a small gateway, so the bar for changes is: keep the public contract stable and keep it testable without real models.
 
 ## Setup
 

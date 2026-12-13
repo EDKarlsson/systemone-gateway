@@ -1,6 +1,6 @@
-"""usos bench: ask every model the same labelled questions through a running gateway and compare accuracy and latency.
+"""systemone-gateway bench: ask every model the same labelled questions through a running gateway and compare accuracy and latency.
 
-usage: usos bench [--set FILE] [--url URL] [--model NAME ...] [--skip NAME ...] [--limit N] [--out FILE.csv]
+usage: systemone-gateway bench [--set FILE] [--url URL] [--model NAME ...] [--skip NAME ...] [--limit N] [--out FILE.csv]
                   [--by-category] [--json]
 
 The set is a JSON list, or an object with an "items" list (item fields as below). Each item:
@@ -9,13 +9,13 @@ The set is a JSON list, or an object with an "items" list (item fields as below)
 `options` become the `criteria` of one `choice` question. With "keys": true the options are the criteria keys
 (short answer words); otherwise the keys are A, B, C... and the options their descriptions. `answer` is the index
 of the right option, or null to record the answer without scoring it. The default set is the small bundled
-sample (src/usos/bench_sample.json).
+sample (src/systemone_gateway/bench_sample.json).
 
 Models are benchmarked one at a time, so a launch-on-first-request upstream loads one model at a time; the first
 request of each model is timed apart ("cold", includes loading) and left out of the latency columns.
 Per model it reports: n scored, accuracy, mean probability given to the right answer, Brier score (lower is
 better), median and p90 latency of the warm requests, and errors. --out writes one CSV row per item and answer.
-The API key, if the gateway needs one, is read from USOS_API_KEY.
+The API key, if the gateway needs one, is read from SYSTEMONE_GATEWAY_API_KEY.
 """
 import argparse
 import csv
@@ -126,9 +126,9 @@ def table(summaries: list[dict]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="usos bench", description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(prog="systemone-gateway bench", description=__doc__.split("\n\n")[0])
     ap.add_argument("--set", default=str(SAMPLE), help="item file (default: the bundled sample)")
-    ap.add_argument("--url", default=os.environ.get("USOS_URL", "http://127.0.0.1:8700"))
+    ap.add_argument("--url", default=os.environ.get("SYSTEMONE_GATEWAY_URL", "http://127.0.0.1:8700"))
     ap.add_argument("--model", action="append", help="benchmark only this model (repeatable); default: all")
     ap.add_argument("--skip", action="append", default=[], help="leave this model out (repeatable)")
     ap.add_argument("--limit", type=int, help="use only the first N items")
@@ -139,19 +139,19 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     items = load_set(a.set)[: a.limit]
-    headers = {"authorization": f"Bearer {k}"} if (k := os.environ.get("USOS_API_KEY")) else {}
+    headers = {"authorization": f"Bearer {k}"} if (k := os.environ.get("SYSTEMONE_GATEWAY_API_KEY")) else {}
     with httpx.Client(base_url=a.url, headers=headers, timeout=a.timeout) as client:
         try:
             r = client.get("/v1/models", timeout=10)
             r.raise_for_status()
             listed = r.json()["models"]
         except (httpx.HTTPError, ValueError, KeyError) as e:
-            print(f"usos bench: cannot list models at {a.url}/v1/models: {e}", file=sys.stderr)
+            print(f"systemone-gateway bench: cannot list models at {a.url}/v1/models: {e}", file=sys.stderr)
             return 2
         configured = [m["name"] for m in listed if m.get("backend") != "mock"]
         unknown = [m for m in (a.model or []) if m not in configured]
         if unknown:
-            print(f"usos bench: not configured: {', '.join(unknown)}", file=sys.stderr)
+            print(f"systemone-gateway bench: not configured: {', '.join(unknown)}", file=sys.stderr)
             return 2
         names = [m for m in (a.model or configured) if m not in a.skip]
         all_rows, summaries = [], []

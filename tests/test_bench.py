@@ -1,9 +1,9 @@
-"""usos bench against a real gateway in front of the fake upstream, which always picks the first option."""
+"""systemone-gateway bench against a real gateway in front of the fake upstream, which always picks the first option."""
 import csv
 import json
 
 from test_check import gateway  # noqa: F401  (fixture)
-from usos.bench import SAMPLE, load_set, main, request_for, summarize
+from systemone_gateway.bench import SAMPLE, load_set, main, request_for, summarize
 
 
 def test_sample_set_is_well_formed():
@@ -45,7 +45,7 @@ def test_cold_request_is_left_out_of_latency():
 
 
 def test_by_category_table():
-    from usos.bench import by_category
+    from systemone_gateway.bench import by_category
     rows = [{"model": "m", "category": "a", "correct": True}, {"model": "m", "category": "a", "correct": False},
             {"model": "m", "category": "b", "correct": True}, {"model": "m", "category": "b", "error": "x"}]
     t = by_category(rows)

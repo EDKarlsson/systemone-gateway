@@ -1,6 +1,6 @@
 """Serve any Python decision class behind POST /v1/systemone, for models that ship inference code but no server.
 
-    python -m usos.wrap --module <path/to/file.py> --class KnowLine --model <weights dir or HF repo> --port 8791
+    python -m systemone_gateway.wrap --module <path/to/file.py> --class KnowLine --model <weights dir or HF repo> --port 8791
 
 The class must offer `from_pretrained(path)` and `decide(state, questions, images=None) -> {question id: answer}`,
 answers in System One shapes (as knowline_mlx.KnowLine does). The module's own folder goes on sys.path, so sibling
@@ -39,7 +39,7 @@ def load_class(module_path: str, class_name: str):
 
 def create_app(loader, name: str) -> FastAPI:
     """`loader()` returns the model object; it runs on the worker thread at startup."""
-    worker = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="usos-wrap")
+    worker = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="gateway-wrap")
     ctx: dict = {"model": None, "error": None, "load_s": None}
 
     def load():
@@ -56,7 +56,7 @@ def create_app(loader, name: str) -> FastAPI:
         yield
         worker.shutdown(wait=False)
 
-    app = FastAPI(title=f"usos.wrap: {name}", lifespan=lifespan)
+    app = FastAPI(title=f"systemone_gateway.wrap: {name}", lifespan=lifespan)
 
     @app.get("/health")
     def health():
@@ -84,7 +84,7 @@ def create_app(loader, name: str) -> FastAPI:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(prog="usos.wrap", description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(prog="systemone_gateway.wrap", description=__doc__.split("\n\n")[0])
     ap.add_argument("--module", required=True, help="path to the .py file that defines the class")
     ap.add_argument("--class", dest="cls", required=True)
     ap.add_argument("--model", required=True, help="weights directory or HF repo, passed to from_pretrained")

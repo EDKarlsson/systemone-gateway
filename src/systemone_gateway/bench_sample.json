@@ -1,6 +1,6 @@
 {
  "meta": {
-  "about": "Small labelled sample for usos bench: routing, sentiment, yes/no and intent. Written for this repo; answers are unambiguous by design.",
+  "about": "Small labelled sample for systemone-gateway bench: routing, sentiment, yes/no and intent. Written for this repo; answers are unambiguous by design.",
   "license": "Apache-2.0"
  },
  "items": [
