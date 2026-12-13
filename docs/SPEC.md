@@ -112,12 +112,13 @@ app ──HTTP──▶ gateway (FastAPI, default 127.0.0.1:8700)
                  │                      ├─ KnowLine front end :8080  PelaAI front end on a llama-server
                  │                      ├─ glide-mlx server :8790    GLiDE 27B on MLX
                  │                      ├─ systemone_gateway.wrap :8791           KnowLine-12B MLX (knowline_mlx.py)
-                 │                      └─ kev.serve :8008           kev-4b on MLX
+                 │                      ├─ kev.serve :8008           kev-4b on MLX
+                 │                      └─ oMLX :9111                Clef and other MLX decision models; chat models
                  └─ mock                 deterministic answers, for tests and client development
 ```
 
 Every runtime these models already run on speaks `POST /v1/systemone` (Unsloth Studio, llama-server, the KnowLine
-front end, LocalRouter). So the gateway does not load models itself; it is one front
+front end, oMLX, LocalRouter). So the gateway does not load models itself; it is one front
 door that routes by name, starts servers on demand, and normalises errors.
 
 A model that ships inference code but no server (knowline_mlx.py has a `KnowLine` class and a one-shot CLI only)
@@ -156,7 +157,12 @@ models:
 ### 3.2 Errors from upstreams
 
 kev.serve refuses bad input with 422 and llama-server with 400; both become 422 with the upstream's message.
-llama-server's 501 (not a decision model) stays 501. A connection failure marks the upstream down, returns 503, and
+A 413 (state too long for the context, oMLX) also becomes 422. llama-server's 501 (not a decision model) stays 501.
+oMLX sends HTTP 200 and keepalive spaces once a request runs past about 2 s, so a failure after that (often during
+a model load) arrives as 200 with an OpenAI error body `{"error": {"message", "type"}}`; the gateway reads the
+`type` as the status it stands for (`invalid_request_error` 400, `not_found_error` 404, `server_error` 500) and
+handles it like the same status. Source: oMLX 0.8.5 `server.py` (`_json_response_or_keepalive`,
+`_with_json_keepalive`), read 2026-12-13. A connection failure marks the upstream down, returns 503, and
 the next request re-checks or relaunches it.
 
 ### 3.3 Process policy
@@ -168,7 +174,8 @@ the next request re-checks or relaunches it.
 - One large model at a time (v0.2, `src/systemone_gateway/residency.py`): models with `large: true` are resident one at a time.
   Before a large model answers, the gateway frees the previous large model if it was a different one:
   1. its upstream has `unload_path`: POST `{"model": <upstream model>}` there (llama-server router:
-     `/models/unload?wait=1`), which frees that model and keeps the server;
+     `/models/unload?wait=1`), which frees that model and keeps the server. `{model}` in the path is replaced by
+     the URL-quoted upstream model, for servers that take it in the URL (oMLX: `/v1/models/{model}/unload`);
   2. else, if the gateway launched that upstream, it stops the upstream's process group (every model on it stops);
   3. else (a server started by hand with no `unload_path`) it cannot free it, logs a warning and goes on.
 
@@ -177,6 +184,13 @@ the next request re-checks or relaunches it.
   Studio owner's key. Studio also unloads a decision model served on llama.cpp or MLX after 300 s without a request
   (`IDLE_UNLOAD_S`); a PyTorch-served one stays until unloaded. Source: unslothai/unsloth `studio/backend`
   (`routes/settings.py`, `core/systemone/laya_runtime.py`), read 2026-12-13; not yet tried against a running Studio.
+
+  oMLX: `POST /v1/models/{model_id}/unload` frees one model and keeps the app running (oMLX 0.8.5 `server.py`).
+  The unload is asynchronous when oMLX still has work on that model: it answers 202 and frees it once that drains
+  (0.4 s in a test on 2026-12-13), and a request for the same oMLX model in that window gets 409 "busy". Two
+  gateway names for one oMLX model, both `large`, would hit that; different models do not.
+  oMLX also has its own memory guard and idle timeout; the gateway's rule only adds that a large model on oMLX and
+  one on another server are not resident together.
 
   Large models on the same upstream with no `unload_path` are left to that upstream. Requests already running on
   the upstream being freed finish first; switches are serialised, and small models never wait for one.

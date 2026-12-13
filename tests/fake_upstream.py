@@ -2,7 +2,8 @@
 
 usage: python fake_upstream.py PORT [--slow-start SECONDS]
 Answers every choice with its first option, every noul with 0.7, every score with level 0.
-A request whose state is "reject me" gets a 422, like kev's input gate.
+A request whose state is "reject me" gets a 422, like kev's input gate. States "late400" and "late500" and model
+"lategone" get oMLX's late-failure shape (HTTP 200 with an OpenAI error body); state "too long" gets oMLX's 413.
 A state "sleep:N" waits N seconds before answering. POST /models/unload records the model (llama-server router
 shape); GET /unloaded lists what was unloaded.
 """
@@ -37,6 +38,14 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         req = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if self.path.startswith("/v1/models/") and self.path.endswith("/unload"):   # oMLX: model in the path
+            from urllib.parse import unquote
+            model = unquote(self.path[len("/v1/models/"):-len("/unload")])
+            if model == "gone-already":
+                return self._send(400, {"error": {"message": f"Model not loaded: {model}",
+                                                  "type": "invalid_request_error"}})
+            UNLOADED.append(model)
+            return self._send(200, {"status": "ok"})
         if self.path.startswith("/models/unload"):
             UNLOADED.append(req["model"])
             return self._send(200, {"success": True})
@@ -48,6 +57,18 @@ class H(BaseHTTPRequestHandler):
             return self._send(400, {"error": {"code": 400, "message": "bad request", "type": "invalid_request_error"}})
         if req.get("model") == "absent":                      # llama-server router, model not in its list
             return self._send(400, {"error": {"code": 400, "message": "model 'absent' not found", "type": "invalid_request_error"}})
+        if req.get("state") == "late400":                     # oMLX: a failure after its 2 s grace period
+            return self._send(200, {"error": {"message": "questions are bad", "type": "invalid_request_error",
+                                              "param": None, "code": None}})
+        if req.get("state") == "late500":
+            return self._send(200, {"error": {"message": "prefill needs more memory", "type": "server_error",
+                                              "param": None, "code": None}})
+        if req.get("state") == "too long":                   # oMLX: state does not fit the context
+            return self._send(413, {"error": {"message": "prompt is 9000 tokens, limit 8192",
+                                              "type": "invalid_request_error", "param": None, "code": None}})
+        if req.get("model") == "lategone":                    # oMLX: unknown model, reported after a slow start
+            return self._send(200, {"error": {"message": "Model 'lategone' not found. Available models: a, b",
+                                              "type": "not_found_error", "param": None, "code": None}})
         if req.get("model") == "textmodel":                   # llama-server: not a decision model
             return self._send(501, {"error": {"code": 501, "message": "not a decision model"}})
         answers = {}

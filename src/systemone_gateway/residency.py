@@ -1,7 +1,9 @@
 """The one-large-model rule (SPEC 3.3): at most one model marked `large: true` is resident at a time.
 
 Before a large model serves a request, the gateway frees the previous large model, if it was a different one:
-  1. its upstream has `unload_path`: POST {"model": ...} there (llama-server router: /models/unload?wait=1);
+  1. its upstream has `unload_path`: POST {"model": ...} there (llama-server router: /models/unload?wait=1). A
+     `{model}` in the path is replaced by the model, for servers that take it in the URL (oMLX:
+     /v1/models/{model}/unload);
   2. otherwise, if the gateway launched that upstream, stop the upstream's process group;
   3. otherwise (a server started by hand, such as Unsloth Studio) the gateway cannot free it: it logs a warning.
 It first waits for requests already running on that upstream to finish, so nothing is cut off mid-answer.
@@ -11,6 +13,7 @@ This sits above llama-server's own limits (--models-max, --models-memory-margin)
 one router process. Large models on the same upstream with no unload_path are left to that upstream.
 """
 import asyncio
+from urllib.parse import quote
 from contextlib import asynccontextmanager
 
 import httpx
@@ -83,8 +86,10 @@ class LargeModelGate:
             await self._drain(key)
             target = b.cfg.upstream_model or name
             try:
-                r = await up.client.post(f"{up.base_url}{up.cfg.unload_path}", json={"model": target})
-                ok = r.status_code < 400
+                path = up.cfg.unload_path.replace("{model}", quote(target, safe=""))
+                r = await up.client.post(f"{up.base_url}{path}", json={"model": target})
+                # oMLX answers 400 "Model not loaded" when it already freed the model itself: the goal is met
+                ok = r.status_code < 400 or (r.status_code == 400 and "not loaded" in r.text.lower())
                 why = "" if ok else f"HTTP {r.status_code}: {r.text[:200]}"
             except httpx.HTTPError as e:
                 ok, why = False, f"{type(e).__name__}: {e}"
