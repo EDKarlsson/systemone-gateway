@@ -75,6 +75,11 @@ class SystemOneHTTPBackend(Backend):
                                          f"{self.cfg.upstream_model or self.name!r} ({message}); "
                                          "check that the model file is on disk and in the upstream's model list")
             raise BackendRejected(detail, status=501 if status == 501 else 422)
+        if status == 409:
+            # Unsloth Studio: {"detail": {"error_type": "gpu_busy", "message": "Unload the resident chat ..."}}.
+            # The server is up but will not serve this model now: 503 (SPEC 3.2), without marking it down.
+            raise BackendUnavailable(f"upstream {self.upstream.key!r} is busy (HTTP 409): {text}; free what it "
+                                     "has loaded (in its own UI) and retry")
         raise BackendUnavailable(f"upstream returned HTTP {status}: {text}")
 
     def info(self) -> dict:

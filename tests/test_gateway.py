@@ -169,6 +169,10 @@ async def test_shared_upstream_launches_once_and_sends_token(monkeypatch):
             assert r.status_code == 503 and "prefill needs more memory" in r.text
             r = await c.post("/v1/systemone", json={**REQ, "model": "lategone"})
             assert r.status_code == 503 and "has no model 'lategone'" in r.text
+            # Unsloth Studio with a chat model resident: 409 gpu_busy -> 503 with its message, server not marked down
+            r = await c.post("/v1/systemone", json={**REQ, "state": "busy"})
+            assert r.status_code == 503 and "busy (HTTP 409)" in r.text and "Unload the resident chat" in r.text
+            assert app.state.upstreams["unsloth"].ready and app.state.upstreams["unsloth"].proc.pid == pid
             r = await c.post("/v1/systemone", json={**REQ, "state": "too long"})
             assert r.status_code == 422 and "limit 8192" in r.text
             models = {m["name"]: m for m in (await c.get("/v1/models")).json()["models"]}

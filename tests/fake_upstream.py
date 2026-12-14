@@ -75,6 +75,9 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, {"success": True})
         if isinstance(req.get("state"), str) and req["state"].startswith("sleep:"):
             time.sleep(float(req["state"].split(":", 1)[1]))
+        if req.get("state") == "busy":                        # Unsloth Studio with a chat model resident
+            return self._send(409, {"detail": {"error_type": "gpu_busy", "message":
+                                               "Unload the resident chat, image or video model before serving."}})
         if req.get("state") == "reject me":
             return self._send(422, {"detail": "state refused by upstream"})
         if req.get("state") == "bad400":                      # llama-server's shape for invalid input
