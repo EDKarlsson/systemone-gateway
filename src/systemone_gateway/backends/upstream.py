@@ -27,14 +27,16 @@ class Upstream:
         self.proc: asyncio.subprocess.Process | None = None
         self.ready = False
         self.last_health: tuple[float, bool] | None = None    # (unix time, answered 200), for the dashboard
+        self.last_auth_error: int | None = None                # 401/403 from the health check: running, token wrong
         self._lock = asyncio.Lock()
 
     async def _healthy(self) -> bool:
         try:
             r = await self.client.get(f"{self.base_url}{self.cfg.health_path}", timeout=5)
             ok = r.status_code == 200
+            self.last_auth_error = r.status_code if r.status_code in (401, 403) else None
         except httpx.HTTPError:
-            ok = False
+            ok, self.last_auth_error = False, None
         self.last_health = (time.time(), ok)
         return ok
 
@@ -47,6 +49,12 @@ class Upstream:
                 self.ready = True
                 log.info("upstream %s: already answering at %s", self.key, self.base_url)
                 return
+            if self.last_auth_error:
+                env = self.cfg.token_env
+                hint = (f"check {env}" + ("" if os.environ.get(env) else f" ({env} is not set)")) if env \
+                    else "set token_env on this upstream"
+                raise BackendUnavailable(f"{self.base_url} is running but answered HTTP {self.last_auth_error} to "
+                                         f"its health check: {hint}")
             if self.cfg.launch is None:
                 raise BackendUnavailable(f"{self.base_url} is not answering and no launch command is configured")
             t = time.monotonic()

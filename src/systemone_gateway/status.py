@@ -83,6 +83,10 @@ class StatusReader:
         self._cache: tuple[float, dict] | None = None
         self._lock = asyncio.Lock()
 
+    def invalidate(self) -> None:
+        """Drop the cached reading, so the next read shows the effect of a dashboard action at once."""
+        self._cache = None
+
     def _public_names(self, up: Upstream) -> dict[str, str]:
         """upstream model id -> public model name, for the models this upstream serves."""
         out = {}
@@ -96,6 +100,7 @@ class StatusReader:
         proc = up.proc
         d = {
             "base_url": up.base_url, "kind": up.cfg.kind, "ui_url": ui_url(up),
+            "launchable": up.cfg.launch is not None, "can_unload": bool(up.cfg.unload_path),
             "launched": proc is not None, "pid": proc.pid if proc is not None else None,
             "running": proc is not None and proc.returncode is None,
             "exit_code": proc.returncode if proc is not None else None,

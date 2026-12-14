@@ -2,7 +2,7 @@
 <h2>Upstreams</h2>
 {% if s.upstreams %}
 <table>
-  <thead><tr><th>Name</th><th>State</th><th>Loaded there now</th><th>Process</th><th>Links</th></tr></thead>
+  <thead><tr><th>Name</th><th>State</th><th>Loaded there now</th><th>Process</th><th>Links</th><th>Actions</th></tr></thead>
   <tbody>
   {% for key, u in s.upstreams.items() %}
     <tr>
@@ -24,6 +24,12 @@
       <td>{% if u.launched %}pid {{ u.pid }}{% if u.exit_code is not none %}, exit code {{ u.exit_code }}{% endif %}
           {% else %}<span class="small">not launched by the gateway</span>{% endif %}</td>
       <td>{% if u.ui_url %}<a href="{{ u.ui_url }}" target="_blank" rel="noopener noreferrer">its UI</a>{% endif %}</td>
+      <td class="actions">
+        {% if u.launchable and not u.running %}<button hx-post="/ui/actions/upstreams/{{ key | urlencode }}/start" hx-target="#action-result">Start</button>{% endif %}
+        {% if u.running %}<button hx-post="/ui/actions/upstreams/{{ key | urlencode }}/stop" hx-target="#action-result"
+          hx-confirm="Stop upstream {{ key }}? Running requests finish first; every model it serves goes offline until the next request.">Stop</button>{% endif %}
+        {% if not u.launchable %}<span class="small">started outside the gateway</span>{% endif %}
+      </td>
     </tr>
   {% endfor %}
   </tbody>
@@ -39,7 +45,7 @@
   {{ s.large_model.last_eviction.how }} for {{ s.large_model.last_eviction["for"] }})</span>{% endif %}</p>
 {% endif %}
 <table>
-  <thead><tr><th>Model</th><th>Gateway state (since start)</th><th>Upstream</th><th>Large</th><th>Last error</th></tr></thead>
+  <thead><tr><th>Model</th><th>Gateway state (since start)</th><th>Upstream</th><th>Large</th><th>Last error</th><th>Actions</th></tr></thead>
   <tbody>
   {% for m in s.models %}
     <tr>
@@ -47,7 +53,8 @@
       <td><span class="badge {{ m.status }}">{{ m.status }}</span></td>
       <td>{{ m.upstream or "" }}</td>
       <td>{% if m.large %}yes{% if s.large_model is defined and s.large_model.resident == m.name %}, resident{% endif %}{% endif %}</td>
-      <td class="small warn">{{ m.error or "" }}</td>
+      <td>{% if m.error %}<span class="small warn">{{ m.error }}</span>{% endif %}</td>
+      <td class="actions">{% set name = m.name %}{% include "model_actions.html" %}</td>
     </tr>
   {% endfor %}
   </tbody>

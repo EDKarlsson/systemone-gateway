@@ -68,7 +68,10 @@ covers every route under those paths; the first four rules below are enforced an
 - **Origin and CSRF:** every state-changing request (POST, PUT, PATCH, DELETE) needs a CSRF token that matches the
   `sog_csrf` cookie, and an `Origin` header, when the client sends one, must name an allowed host. Requests that
   carry the API key as a Bearer header skip the token check, because browsers never attach that header on their
-  own. No CORS headers are sent.
+  own. No CORS headers are sent. This covers `/ui` too: without a session (key set) a `/ui` GET shows the login
+  form, but a `/ui` POST is refused with 401 before it reaches a handler.
+- **Process actions (#15):** load, unload, start and stop act only on models and upstreams named in the config; the
+  request names a target, never a command. Commands still come only from `launch` blocks in the local config.
 - **Off on non-loopback binds** unless `SYSTEMONE_GATEWAY_API_KEY` is set; when it is set, admin calls need the key
   or a session from logging in with it.
 - **No secrets in responses:** the admin API may report which `token_env` variables are set, never their values.

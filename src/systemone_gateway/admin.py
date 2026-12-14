@@ -19,6 +19,7 @@ Responses never contain secrets: upstream tokens are reported only as the env va
 import asyncio
 import hashlib
 import hmac
+import logging
 import ipaddress
 import json
 import secrets
@@ -124,7 +125,7 @@ class Guard:
         if path == "/admin/api/login" or path == "/admin/api/csrf":
             return None                    # login checks the key itself; csrf only sets a cookie
         if not self.authenticated(request):
-            if path.startswith("/ui"):
+            if path.startswith("/ui") and not unsafe:
                 return None                # pages show a login form; they hold no data of their own
             return _deny(401, "missing or invalid API key")
         if unsafe and not self.bearer_ok(request) and not self.csrf_ok(request):
@@ -211,6 +212,18 @@ def install(app: FastAPI, cfg: Config, api_key: str | None) -> None:
     from fastapi import HTTPException, Query
     from fastapi.responses import StreamingResponse
     from . import logview
+
+    @api.post("/models/{name}/{action}")
+    async def model_action(name: str, action: str):
+        """load: warm the model as a request would (one-large-model rule applies). unload: free its memory."""
+        status, body = await control(app, "model", name, action)
+        return JSONResponse(body, status)
+
+    @api.post("/upstreams/{key}/{action}")
+    async def upstream_action(key: str, action: str):
+        """start or stop an upstream that has a launch block. Stop waits for running requests to finish."""
+        status, body = await control(app, "upstream", key, action)
+        return JSONResponse(body, status)
 
     @api.get("/requests")
     async def requests(model: str | None = None, limit: int = Query(100, ge=1, le=500)):
@@ -316,3 +329,33 @@ def _all_upstreams(cfg: Config, describe) -> dict:
 def _version() -> str:
     from . import __version__
     return __version__
+
+
+ACTIONS = {"model": ("load", "unload"), "upstream": ("start", "stop")}
+
+
+async def control(app: FastAPI, what: str, target: str, action: str) -> tuple[int, dict]:
+    """Run one dashboard action (issue #15) and log it. Returns (HTTP status, JSON body)."""
+    from .backends import BackendUnavailable
+    from .residency import ControlError
+    gate = app.state.gate
+    known = app.state.registry if what == "model" else app.state.upstreams
+    if action not in ACTIONS[what]:
+        log.warning("admin: %s %s %s: unknown action", action, what, target)
+        return 404, {"detail": f"unknown action {action!r}; use one of {', '.join(ACTIONS[what])}"}
+    if target not in known:
+        log.warning("admin: %s %s %s: unknown %s", action, what, target, what)
+        return 404, {"detail": f"unknown {what} {target!r}"}
+    fn = getattr(gate, action if what == "model" else f"{action}_upstream")
+    try:
+        result = await fn(target)
+    except ControlError as e:
+        status, body = e.status, {"detail": e.detail}
+    except BackendUnavailable as e:
+        status, body = 503, {"detail": f"{what} {target!r} unavailable: {e}"}
+    else:
+        status, body = 200, result
+    app.state.status.invalidate()
+    log.log(logging.INFO if status == 200 else logging.WARNING, "admin: %s %s %s: %s", action, what, target,
+            body.get("how") or body.get("detail"))
+    return status, body

@@ -13,10 +13,16 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from .. import logview
+from ..admin import control
 from ..config import Config
 
 HERE = Path(__file__).parent
 STATIC = HERE / "static"
+# Plain words for the `how` of a finished action.
+HOW = {"loaded": "loaded", "loading": "loading; the Overview shows when it is loaded", "started": "running; the model loads on its first request",
+       "unloaded": "unloaded", "stopped": "stopped", "stopped upstream": "its upstream was stopped",
+       "already stopped": "already stopped"}
+
 templates = Jinja2Templates(directory=HERE / "templates")
 
 # (path, title, template). The order is the navigation order.
@@ -83,6 +89,20 @@ def mount(app: FastAPI, cfg: Config, guard) -> None:
                  if logview.matches(x, level or None, model or None, status or None, q or None)]
         return templates.TemplateResponse(request, "log_lines.html", {
             "lines": lines, "follow": follow == "on", "total": len(raw), "name": name})
+
+    @app.post("/ui/actions/{what}/{target}/{action}", response_class=HTMLResponse, include_in_schema=False)
+    async def ui_action(request: Request, what: str, target: str, action: str):
+        """Dashboard buttons. The guard has already checked Host, Origin, session and CSRF token (POST)."""
+        kinds = {"models": "model", "upstreams": "upstream"}
+        if what not in kinds:
+            return PlainTextResponse("Unknown action.", 404)
+        status, body = await control(app, kinds[what], target, action)
+        ok = status == 200
+        text = HOW.get(body.get("how"), body.get("how")) if ok else body.get("detail", "failed")
+        resp = templates.TemplateResponse(request, "action_result.html", {
+            "ok": ok, "verb": action.capitalize(), "target": target, "text": text})
+        resp.headers["HX-Trigger"] = "status-changed"   # Overview refreshes its live tables at once
+        return resp
 
     @app.get("/ui/partials/requests", response_class=HTMLResponse, include_in_schema=False)
     async def ui_requests(request: Request):

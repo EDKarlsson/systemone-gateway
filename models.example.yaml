@@ -34,6 +34,8 @@ upstreams:
     # Lets the one-large-model rule free a single GGUF here without stopping the router (llama-server README,
     # POST /models/unload). Only used if a model on this upstream has `large: true`.
     unload_path: /models/unload?wait=1
+    # Lets the dashboard's Load button load a GGUF before its first request (POST /models/load).
+    load_path: /models/load
 
   # KnowLine-31B: not a native llama.cpp decision model, so PelaAI's front end sits on a llama-server.
   # serve_knowline_gguf.sh starts llama-server on the GGUF and the front end (knowline_server.py) on top; set `cwd` to

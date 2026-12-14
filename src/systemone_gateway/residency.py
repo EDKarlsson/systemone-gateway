@@ -23,6 +23,18 @@ from .backends.systemone_http import SystemOneHTTPBackend
 from .logs import log
 
 
+
+class ControlError(RuntimeError):
+    """A dashboard action that cannot be done; `status` is the HTTP status to answer with."""
+
+    def __init__(self, status: int, detail: str):
+        super().__init__(detail)
+        self.status, self.detail = status, detail
+
+
+FREED = {"unloaded", "stopped", "stopped upstream", "already stopped"}
+
+
 class LargeModelGate:
     def __init__(self, registry: dict[str, Backend], upstreams: dict[str, Upstream]):
         self.registry, self.upstreams = registry, upstreams
@@ -70,18 +82,31 @@ class LargeModelGate:
             self._enter(key)                      # counted before the lock is released, so a switch waits for it
         try:
             yield
+        except BaseException:
+            # start() or the request failed: if the model never came up, it holds no memory, so it must not be
+            # recorded as resident (the next switch would try to free it)
+            if self.resident == name and b.status in ("error", "stopped"):
+                self.resident = None
+            raise
         finally:
             self._leave(key)
 
     async def _evict(self, name: str, for_model: str) -> None:
+        self.last_eviction = await self._free(name, for_model)
+
+    async def _free(self, name: str, for_model: str | None) -> dict:
+        """Free model `name`'s memory (steps 1 to 3 in the module docstring). Call with self._switch held.
+        for_model None: an explicit unload from the dashboard."""
         b = self.registry[name]
         key = self._key(name)
+        why_for = f" to make room for {for_model}" if for_model else " (dashboard)"
+        res = {"model": name, "for": for_model} if for_model else {"model": name}
         if not isinstance(b, SystemOneHTTPBackend):
             await b.stop()
-            self.last_eviction = {"model": name, "for": for_model, "how": "stopped"}
-            return
+            return {**res, "how": "stopped"}
         up = b.upstream
-        same = isinstance(self.registry[for_model], SystemOneHTTPBackend) and self.registry[for_model].upstream is up
+        same = (for_model is not None and isinstance(self.registry[for_model], SystemOneHTTPBackend)
+                and self.registry[for_model].upstream is up)
         if up.cfg.unload_path:
             await self._drain(key)
             target = b.cfg.upstream_model or name
@@ -95,32 +120,85 @@ class LargeModelGate:
                 ok, why = False, f"{type(e).__name__}: {e}"
             if ok:
                 b.status = "stopped"
-                log.info("large-model rule: unloaded %s from %s to make room for %s", name, up.key, for_model)
-                self.last_eviction = {"model": name, "for": for_model, "how": "unloaded"}
-            else:
-                log.warning("large-model rule: could not unload %s from %s (%s)", name, up.key, why)
-                self.last_eviction = {"model": name, "for": for_model, "how": "failed", "error": why}
-            return
+                log.info("large-model rule: unloaded %s from %s%s", name, up.key, why_for)
+                return {**res, "how": "unloaded"}
+            log.warning("large-model rule: could not unload %s from %s (%s)", name, up.key, why)
+            return {**res, "how": "failed", "error": why}
         if same:
             log.info("large-model rule: %s and %s share upstream %s, which manages its own memory",
                      name, for_model, up.key)
-            self.last_eviction = {"model": name, "for": for_model, "how": "left to upstream"}
-            return
+            return {**res, "how": "left to upstream"}
         if up.proc is None and not up.ready:
-            self.last_eviction = {"model": name, "for": for_model, "how": "already stopped"}
-            return
+            b.status = "stopped"
+            return {**res, "how": "already stopped"}
         if up.proc is not None:
             await self._drain(key)
-            await up.stop()
-            for other in self.registry.values():  # every model on that server is gone with it
-                if isinstance(other, SystemOneHTTPBackend) and other.upstream is up:
-                    other.status = "stopped"
-            log.info("large-model rule: stopped upstream %s (%s) to make room for %s", up.key, name, for_model)
-            self.last_eviction = {"model": name, "for": for_model, "how": "stopped upstream"}
-            return
+            await self._stop_upstream(up)
+            log.info("large-model rule: stopped upstream %s (%s)%s", up.key, name, why_for)
+            return {**res, "how": "stopped upstream"}
         log.warning("large-model rule: cannot free %s: upstream %s was not started by the gateway and has no "
-                    "unload_path; both large models may now be in memory", name, up.key)
-        self.last_eviction = {"model": name, "for": for_model, "how": "not freed"}
+                    "unload_path%s", name, up.key, "; both large models may now be in memory" if for_model else "")
+        return {**res, "how": "not freed"}
+
+    async def _stop_upstream(self, up: Upstream) -> None:
+        await up.stop()
+        for other in self.registry.values():      # every model on that server is gone with it
+            if isinstance(other, SystemOneHTTPBackend) and other.upstream is up:
+                other.status = "stopped"
+                if other.name == self.resident:
+                    self.resident = None
+
+    # Dashboard actions (issue #15). Each goes through the same lock and drain as a request-driven switch.
+
+    async def load(self, name: str) -> dict:
+        """Warm `name` the way a request would: the one-large-model rule first, then start(), then the
+        upstream's load_path if it has one."""
+        b = self.registry[name]
+        async with self.use(name):
+            await b.start()                       # BackendUnavailable propagates (503)
+            if not (isinstance(b, SystemOneHTTPBackend) and b.upstream.cfg.load_path):
+                return {"model": name, "how": "started", "resident": self.resident}
+            up, target = b.upstream, b.cfg.upstream_model or name
+            path = up.cfg.load_path.replace("{model}", quote(target, safe=""))
+            try:
+                r = await up.client.post(f"{up.base_url}{path}", json={"model": target})
+            except httpx.HTTPError as e:
+                raise ControlError(502, f"load request to {up.key} failed: {type(e).__name__}: {e}") from e
+            # llama-server answers 400 when the model is already loaded: the goal is met
+            if r.status_code >= 400 and "already" not in r.text.lower():
+                raise ControlError(502, f"{up.key} refused to load {target}: HTTP {r.status_code}: {r.text[:200]}")
+            # llama-server answers once the load has started; GET /models shows "loading" until it is done
+            return {"model": name, "how": "loading", "resident": self.resident}
+
+    async def unload(self, name: str) -> dict:
+        async with self._switch:
+            res = await self._free(name, None)
+            if res["how"] in FREED and self.resident == name:
+                self.resident = None
+        if res["how"] == "failed":
+            raise ControlError(502, f"could not unload {name}: {res['error']}")
+        if res["how"] == "not freed":
+            up = self.registry[name].upstream
+            raise ControlError(409, f"cannot unload {name}: upstream {up.key} has no unload_path and was not "
+                                    "started by the gateway; unload it in that server's own UI")
+        return res
+
+    async def start_upstream(self, key: str) -> dict:
+        up = self.upstreams[key]
+        if up.cfg.launch is None:
+            raise ControlError(409, f"upstream {key} has no launch command; start it yourself")
+        await up.ensure()                         # BackendUnavailable propagates (503)
+        return {"upstream": key, "how": "started", "pid": up.proc.pid if up.proc else None}
+
+    async def stop_upstream(self, key: str) -> dict:
+        up = self.upstreams[key]
+        if up.proc is None:
+            raise ControlError(409, f"upstream {key} is not running under the gateway (the gateway did not start it, "
+                                    "or it is already stopped), so there is nothing for it to stop")
+        async with self._switch:
+            await self._drain(key)
+            await self._stop_upstream(up)
+        return {"upstream": key, "how": "stopped"}
 
     def info(self) -> dict:
         return {"resident": self.resident, "last_eviction": self.last_eviction}
