@@ -40,13 +40,15 @@ class LargeModelGate:
         self.registry, self.upstreams = registry, upstreams
         self.resident: str | None = None          # the large model that was last made resident
         self._switch = asyncio.Lock()
-        self._busy: dict[str, int] = {}           # running requests per upstream key (or model name for others)
-        self._idle: dict[str, asyncio.Event] = {}
+        # Running requests per Upstream object (or "model:<name>" for other backends). Keyed by the object, not
+        # its config key, so that after a reload an upstream being retired drains apart from its replacement.
+        self._busy: dict[object, int] = {}
+        self._idle: dict[object, asyncio.Event] = {}
         self.last_eviction: dict | None = None    # for /v1/models and tests
 
-    def _key(self, name: str) -> str:
+    def _key(self, name: str) -> object:
         b = self.registry[name]
-        return b.upstream.key if isinstance(b, SystemOneHTTPBackend) else f"model:{name}"
+        return b.upstream if isinstance(b, SystemOneHTTPBackend) else f"model:{name}"
 
     def _enter(self, key: str) -> None:
         self._busy[key] = self._busy.get(key, 0) + 1
@@ -57,9 +59,13 @@ class LargeModelGate:
         if self._busy[key] == 0:
             self._idle[key].set()
 
-    async def _drain(self, key: str) -> None:
+    def busy(self, key: object) -> int:
+        """Requests running on an Upstream object (or "model:<name>")."""
+        return self._busy.get(key, 0)
+
+    async def _drain(self, key: object) -> None:
         if self._busy.get(key, 0):
-            log.info("large-model rule: waiting for %d running request(s) on %s", self._busy[key], key)
+            log.info("waiting for %d running request(s) on %s", self._busy[key], getattr(key, "key", key))
             await self._idle[key].wait()
 
     @asynccontextmanager
@@ -94,12 +100,12 @@ class LargeModelGate:
     async def _evict(self, name: str, for_model: str) -> None:
         self.last_eviction = await self._free(name, for_model)
 
-    async def _free(self, name: str, for_model: str | None) -> dict:
+    async def _free(self, name: str, for_model: str | None, reason: str = "dashboard") -> dict:
         """Free model `name`'s memory (steps 1 to 3 in the module docstring). Call with self._switch held.
-        for_model None: an explicit unload from the dashboard."""
+        for_model None: an explicit unload, from the dashboard or a config reload (`reason`)."""
         b = self.registry[name]
         key = self._key(name)
-        why_for = f" to make room for {for_model}" if for_model else " (dashboard)"
+        why_for = f" to make room for {for_model}" if for_model else f" ({reason})"
         res = {"model": name, "for": for_model} if for_model else {"model": name}
         if not isinstance(b, SystemOneHTTPBackend):
             await b.stop()
@@ -196,7 +202,7 @@ class LargeModelGate:
             raise ControlError(409, f"upstream {key} is not running under the gateway (the gateway did not start it, "
                                     "or it is already stopped), so there is nothing for it to stop")
         async with self._switch:
-            await self._drain(key)
+            await self._drain(up)
             await self._stop_upstream(up)
         return {"upstream": key, "how": "stopped"}
 

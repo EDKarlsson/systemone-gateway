@@ -1,0 +1,214 @@
+"""Reload models.yaml without a restart (issue #22). Upstreams are tests/fake_upstream.py, not models."""
+import asyncio
+import os
+import signal
+import sys
+
+import httpx
+import pytest
+import yaml
+
+from test_control import Client
+from test_gateway import FAKE, REQ, free_port
+from systemone_gateway.app import create_app
+from systemone_gateway.config import load
+
+
+def launched(port: int) -> dict:
+    return {"base_url": f"http://127.0.0.1:{port}",
+            "launch": {"command": [sys.executable, FAKE, str(port)], "startup_timeout_s": 20}}
+
+
+def write(path, models, upstreams=None, **server):
+    path.write_text(yaml.safe_dump({"server": {"log_dir": "", **server}, "upstreams": upstreams or {},
+                                    "models": models}))
+
+
+def app_from(path):
+    return create_app(load(path), api_key="", config_path=str(path))
+
+
+async def ask(c, model, **extra):
+    return await c.c.post("/v1/systemone", json={**REQ, "model": model, **extra})
+
+
+async def test_added_model_answers_and_removed_model_is_404(tmp_path):
+    f = tmp_path / "models.yaml"
+    write(f, {"a": {"backend": "mock"}})
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            assert (await ask(c, "b")).status_code == 404
+            write(f, {"b": {"backend": "mock"}}, default_model="b")
+            r = await c.act("/admin/api/reload")
+            assert r.status_code == 200, r.text
+            assert r.json()["models"] == {"added": ["b"], "removed": ["a"], "changed": []}
+            assert r.json()["restart_needed"] == []
+            assert (await ask(c, "b")).status_code == 200
+            assert (await ask(c, "a")).status_code == 404
+            models = (await c.get("/v1/models")).json()
+            assert [m["name"] for m in models["models"]] == ["b"] and models["default_model"] == "b"
+            assert "b" in (await c.get("/admin/api/info")).text
+
+
+@pytest.mark.parametrize("bad", ["models: [", "models: {}", "models:\n  x: {backend: nope}",
+                                 "server: {default_model: zz}\nmodels:\n  x: {backend: mock}"])
+async def test_bad_file_leaves_running_config(tmp_path, bad):
+    f = tmp_path / "models.yaml"
+    write(f, {"a": {"backend": "mock"}})
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            f.write_text(bad)
+            r = await c.act("/admin/api/reload")
+            assert r.status_code == 422 and str(f) in r.json()["detail"]
+            assert list(app.state.registry) == ["a"]
+            assert (await ask(c, "a")).status_code == 200
+
+
+async def test_missing_file_is_422_and_no_file_is_409(tmp_path):
+    f = tmp_path / "models.yaml"
+    write(f, {"a": {"backend": "mock"}})
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            f.unlink()
+            assert (await c.act("/admin/api/reload")).status_code == 422
+    app = create_app(load_from(tmp_path), api_key="")
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            assert (await c.act("/admin/api/reload")).status_code == 409
+
+
+def load_from(tmp_path):
+    g = tmp_path / "other.yaml"
+    write(g, {"a": {"backend": "mock"}})
+    return load(g)
+
+
+async def test_unchanged_launched_upstream_keeps_its_pid(tmp_path):
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    write(f, {"m": {"backend": "systemone_http", "upstream": "u"}}, {"u": launched(port)})
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            assert (await ask(c, "m")).status_code == 200
+            up = app.state.upstreams["u"]
+            pid = up.proc.pid
+            # a second model on the same upstream, and an edit to the first that does not touch the upstream
+            write(f, {"m": {"backend": "systemone_http", "upstream": "u", "description": "edited"},
+                      "m2": {"backend": "systemone_http", "upstream": "u"}}, {"u": launched(port)})
+            r = await c.act("/admin/api/reload")
+            assert r.status_code == 200, r.text
+            assert r.json()["models"] == {"added": ["m2"], "removed": [], "changed": ["m"]}
+            assert r.json()["upstreams"] == {"added": [], "removed": [], "changed": [], "stopped": []}
+            assert app.state.upstreams["u"] is up and up.proc.pid == pid and up.proc.returncode is None
+            assert app.state.registry["m"].status == "ready"
+            assert (await ask(c, "m2")).status_code == 200
+            assert up.proc.pid == pid
+
+
+async def test_removed_launched_upstream_stops_after_running_request(tmp_path):
+    pu, pv = free_port(), free_port()
+    f = tmp_path / "models.yaml"
+    write(f, {"m": {"backend": "systemone_http", "upstream": "u"}}, {"u": launched(pu)})
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            assert (await ask(c, "m")).status_code == 200
+            old = app.state.upstreams["u"]
+            proc = old.proc
+            slow = asyncio.create_task(ask(c, "m", state="sleep:1.5"))
+            for _ in range(100):
+                if app.state.gate.busy(old):
+                    break
+                await asyncio.sleep(0.05)
+            write(f, {"n": {"backend": "systemone_http", "upstream": "v"}}, {"v": launched(pv)})
+            r = await c.act("/admin/api/reload")
+            assert r.status_code == 200, r.text
+            assert slow.done() and (await slow).status_code == 200     # finished before the upstream stopped
+            assert r.json()["upstreams"] == {"added": ["v"], "removed": ["u"], "changed": [], "stopped": ["u"]}
+            assert proc.returncode is not None and old.retired
+            assert (await ask(c, "m")).status_code == 404
+            assert (await ask(c, "n")).status_code == 200
+
+
+async def test_changed_upstream_is_replaced_and_old_one_does_not_relaunch(tmp_path):
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    write(f, {"m": {"backend": "systemone_http", "upstream": "u"}}, {"u": launched(port)})
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            assert (await ask(c, "m")).status_code == 200
+            old = app.state.upstreams["u"]
+            changed = {**launched(port), "health_path": "/health"}
+            write(f, {"m": {"backend": "systemone_http", "upstream": "u"}}, {"u": changed})
+            r = await c.act("/admin/api/reload")
+            assert r.json()["upstreams"] == {"added": [], "removed": [], "changed": ["u"], "stopped": ["u"]}
+            assert old.proc is None and app.state.upstreams["u"] is not old
+            with pytest.raises(Exception, match="config reload"):
+                await old.ensure()
+            assert (await ask(c, "m")).status_code == 200          # the new upstream launches on demand
+            assert app.state.upstreams["u"].proc.returncode is None
+
+
+async def test_removed_resident_large_model_is_freed(tmp_path):
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    ups = {"r": {"base_url": f"http://127.0.0.1:{port}", "unload_path": "/models/unload"}}
+    write(f, {"big": {"backend": "systemone_http", "upstream": "r", "large": True}}, ups)
+    p = await asyncio.create_subprocess_exec(sys.executable, FAKE, str(port))
+    try:
+        for _ in range(50):
+            try:
+                httpx.get(f"http://127.0.0.1:{port}/v1/models")
+                break
+            except httpx.HTTPError:
+                await asyncio.sleep(0.1)
+        app = app_from(f)
+        async with app.router.lifespan_context(app):
+            async with Client(app) as c:
+                assert (await ask(c, "big")).status_code == 200
+                assert app.state.gate.resident == "big"
+                write(f, {"small": {"backend": "systemone_http", "upstream": "r"}}, ups)
+                r = await c.act("/admin/api/reload")
+                assert r.json()["freed"] == {"model": "big", "how": "unloaded"}
+                assert app.state.gate.resident is None
+                assert httpx.get(f"http://127.0.0.1:{port}/unloaded").json() == {"unloaded": ["big"]}
+                assert r.json()["upstreams"]["stopped"] == []           # started by hand: never stopped
+    finally:
+        p.terminate()
+        await p.wait()
+
+
+async def test_reload_needs_csrf_and_reports_server_settings_needing_restart(tmp_path):
+    f = tmp_path / "models.yaml"
+    write(f, {"a": {"backend": "mock"}})
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            assert (await c.c.post("/admin/api/reload")).status_code == 403
+            write(f, {"a": {"backend": "mock"}}, port=9999, keep_request_bodies=True)
+            r = await c.act("/admin/api/reload")
+            assert r.json()["restart_needed"] == ["port"]
+            assert app.state.recent.keep_bodies is True
+            r = await c.act("/ui/actions/reload")
+            assert r.status_code == 200 and "restart to apply server.port" in r.text
+            assert 'hx-post="/ui/actions/reload"' in (await c.get("/ui/config")).text
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGHUP"), reason="POSIX only")
+async def test_sighup_reloads(tmp_path):
+    f = tmp_path / "models.yaml"
+    write(f, {"a": {"backend": "mock"}})
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        write(f, {"b": {"backend": "mock"}})
+        os.kill(os.getpid(), signal.SIGHUP)
+        for _ in range(100):
+            if "b" in app.state.registry:
+                break
+            await asyncio.sleep(0.02)
+        assert list(app.state.registry) == ["b"]

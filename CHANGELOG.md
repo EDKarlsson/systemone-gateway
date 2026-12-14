@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Reload `models.yaml` without a restart (#22): `POST /admin/api/reload`, a Reload button on the Config page, or
+  `SIGHUP`. A file that does not load or validate changes nothing (422 with the error). Unchanged upstreams keep
+  their processes; removed or changed upstreams the gateway launched are stopped after their running requests
+  finish; a removed resident large model is freed first. Applies models, upstreams, `server.default_model` and
+  `server.keep_request_bodies`; other server settings are reported under `restart_needed` (SPEC 3.5).
 - An upstream's 409 (Unsloth Studio `gpu_busy`) is documented in SPEC 3.2: the gateway answers 503 with the
   upstream's message and a hint to free what that server holds (#34).
 - Load, unload, start and stop from the dashboard (#15): buttons on the Overview and Models pages (stop asks for

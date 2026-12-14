@@ -71,6 +71,11 @@ Set `SYSTEMONE_GATEWAY_API_KEY` to require `Authorization: Bearer <key>` on `/v1
 
 A web dashboard is in progress at <http://127.0.0.1:8700/ui> ([docs/ROADMAP.md](docs/ROADMAP.md)); so far it shows each upstream's health and what it has loaded (set `kind` on an upstream, as in `models.example.yaml`), and the configured models. It and its admin API at `/admin/api` only answer on localhost by default, check Host, Origin and a CSRF token, and are off when the gateway binds to another address without an API key ([SPEC 3.4](docs/SPEC.md)). With `SYSTEMONE_GATEWAY_API_KEY` set, the page asks for the key. `--no-dashboard` turns it off.
 
+After editing `models.yaml`, reload it without restarting: the Reload button on the Config page,
+`kill -HUP <gateway pid>`, or `curl -X POST -H "Authorization: Bearer $SYSTEMONE_GATEWAY_API_KEY" http://127.0.0.1:8700/admin/api/reload`
+(with no API key set, use the dashboard or SIGHUP: the admin API then needs the CSRF token). A file that does not
+validate changes nothing. Upstreams you did not change keep running ([SPEC 3.5](docs/SPEC.md)).
+
 ## Model licenses
 
 systemone-gateway itself is Apache-2.0 (see [LICENSE](LICENSE)). The models it routes to have their own licenses, taken from each Hugging Face repo's `license` tag:

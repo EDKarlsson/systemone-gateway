@@ -1,0 +1,112 @@
+"""Reload models.yaml without restarting the gateway (issue #22, SPEC 3.5).
+
+Triggered by POST /admin/api/reload, the dashboard's Config page, or SIGHUP. Steps:
+  1. Load and validate the file. Any error leaves the running config untouched and is returned.
+  2. Build the new registry, reusing every upstream whose key and settings are unchanged (its process, client
+     and readiness stay) and every model whose settings and upstream are unchanged.
+  3. With the one-large-model lock held: if the resident large model was removed or changed, free it first;
+     then swap the new models and upstreams in. Requests that arrive after this see the new config.
+  4. Upstreams that were removed or changed are retired: they never launch again, each waits for its running
+     requests to finish, then it is closed (an upstream the gateway launched is stopped with its process group).
+  5. New models with `start: eager` are started.
+
+Only `models`, `upstreams` and `server.default_model` / `server.keep_request_bodies` are applied. The other server
+settings (host, port, log_dir, dashboard, allowed_hosts) are read once at start; a reload reports which of them
+differ in the file so the caller knows a restart is needed.
+"""
+import asyncio
+
+import yaml
+
+from . import backends
+from .backends import BackendUnavailable
+from .config import Config, load
+from .logs import log
+
+RELOADABLE_SERVER = ("default_model", "keep_request_bodies")
+
+
+class ReloadError(Exception):
+    """The reload was refused; nothing changed. `status` is the HTTP status to answer with."""
+
+    def __init__(self, status: int, detail: str):
+        super().__init__(detail)
+        self.status, self.detail = status, detail
+
+
+async def reload(app) -> dict:
+    """Apply the config file again (steps in the module docstring). Raises ReloadError; nothing changes then."""
+    path = app.state.config_path
+    if path is None:
+        raise ReloadError(409, "this gateway was not started from a config file, so there is nothing to reload")
+    async with app.state.reload_lock:          # one reload at a time
+        try:
+            new: Config = await asyncio.to_thread(load, path)
+            backends.check(new)
+        except (OSError, ValueError, yaml.YAMLError) as e:     # pydantic's ValidationError is a ValueError
+            detail = f"{path}: {type(e).__name__}: {e}"[:2000]
+            log.warning("config reload refused, running config unchanged: %s", detail)
+            raise ReloadError(422, detail) from e
+        return await _apply(app, new)
+
+
+async def _apply(app, new: Config) -> dict:
+    cfg: Config = app.state.cfg
+    registry, upstreams, gate = app.state.registry, app.state.upstreams, app.state.gate
+    new_reg, new_ups = backends.build_all(new, registry, upstreams, log_dir=cfg.server.log_dir)
+
+    added = sorted(set(new_reg) - set(registry))
+    removed = sorted(set(registry) - set(new_reg))
+    changed = sorted(n for n in set(new_reg) & set(registry) if new_reg[n] is not registry[n])
+    retired = {k: u for k, u in upstreams.items() if new_ups.get(k) is not u}
+    ups_added = sorted(set(new_ups) - set(upstreams))
+    ups_removed = sorted(set(upstreams) - set(new_ups))
+    ups_changed = sorted(k for k in retired if k in new_ups)
+    stopped = sorted(k for k, u in retired.items() if u.proc is not None)   # launched by the gateway
+    freed = None
+
+    async with gate._switch:
+        r = gate.resident
+        if r is not None and (new_reg.get(r) is not registry.get(r) or not new.models[r].large):
+            freed = await gate._free(r, None, "config reload")  # old registry still in place: frees it where it runs now
+            gate.resident = None
+            log.info("config reload: large model %s was removed or changed; freed it (%s)", r, freed["how"])
+        for u in retired.values():
+            u.retired = True                   # a request that already picked it up gets a 503, not a relaunch
+        registry.clear()
+        registry.update(new_reg)
+        upstreams.clear()
+        upstreams.update(new_ups)
+        cfg.models, cfg.upstreams = new.models, new.upstreams
+        for k in RELOADABLE_SERVER:
+            setattr(cfg.server, k, getattr(new.server, k))
+        app.state.recent.keep_bodies = cfg.server.keep_request_bodies
+
+    async def retire(u):
+        await gate._drain(u)                   # running requests on it finish first
+        await u.close()                        # stops its process group if the gateway launched it
+    await asyncio.gather(*(retire(u) for u in retired.values()))
+
+    for name in added + changed:
+        if new.models[name].start == "eager":
+            try:
+                async with gate.use(name):
+                    await new_reg[name].start()
+            except BackendUnavailable:
+                pass                           # reported by /v1/models; retried on the next request
+    if getattr(app.state, "status", None) is not None:
+        app.state.status.invalidate()
+
+    restart = sorted(k for k in type(new.server).model_fields
+                     if k not in RELOADABLE_SERVER and getattr(new.server, k) != getattr(cfg.server, k))
+    out = {"ok": True, "models": {"added": added, "removed": removed, "changed": changed},
+           "upstreams": {"added": ups_added, "removed": ups_removed, "changed": ups_changed,
+                         "stopped": stopped},
+           "restart_needed": restart}
+    if freed is not None:
+        out["freed"] = freed
+    log.info("config reload: models +%s -%s ~%s; upstreams retired %s, stopped %s%s",
+             added or "[]", removed or "[]", changed or "[]", sorted(retired) or "[]", stopped or "[]",
+             f"; restart needed for server.{', server.'.join(restart)}" if restart else "")
+    return out
+

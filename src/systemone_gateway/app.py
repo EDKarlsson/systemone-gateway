@@ -1,6 +1,8 @@
 """The gateway: one FastAPI app that routes /v1/systemone to a backend by `model`."""
+import asyncio
 import hmac
 import os
+import signal
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -10,7 +12,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import admin, backends, logs
+from . import admin, backends, logs, reload
 from .config import Config
 from .logs import log
 from .recent import RecentRequests
@@ -22,7 +24,8 @@ from .schema import BadBackendResponse, SystemOneRequest, check_response
 QUIET_PREFIXES = ("/ui/static/", "/ui/partials/")
 
 
-def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
+def create_app(cfg: Config, api_key: str | None = None, config_path: str | None = None) -> FastAPI:
+    """config_path: the file `cfg` came from, for reloads (POST /admin/api/reload, SIGHUP). None: no reload."""
     api_key = api_key if api_key is not None else os.environ.get("SYSTEMONE_GATEWAY_API_KEY") or None
     registry, upstreams = backends.build_all(cfg)
     gate = LargeModelGate(registry, upstreams)
@@ -41,7 +44,10 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
                         await b.start()
                 except backends.BackendUnavailable:
                     pass                    # reported by /v1/models; retried on the next request
+        sighup = _on_sighup(app)
         yield
+        if sighup:
+            asyncio.get_running_loop().remove_signal_handler(signal.SIGHUP)
         for b in registry.values():
             await b.stop()
         for u in upstreams.values():
@@ -49,6 +55,9 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
 
     app = FastAPI(title="systemone-gateway", lifespan=lifespan)
     app.state.registry, app.state.upstreams, app.state.gate = registry, upstreams, gate
+    # A reload (reload.py) swaps the contents of cfg.models, registry and upstreams in place, so every route
+    # below and in admin.py sees the new config through the same objects.
+    app.state.cfg, app.state.config_path, app.state.reload_lock = cfg, config_path, asyncio.Lock()
     app.state.recent = recent = RecentRequests(keep_bodies=cfg.server.keep_request_bodies)
     admin.install(app, cfg, api_key)       # registered first, so the request logger below wraps it
 
@@ -124,3 +133,28 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
         return JSONResponse(body, headers={"x-systemone-gateway-backend": b.kind})
 
     return app
+
+
+def _on_sighup(app: FastAPI) -> bool:
+    """Reload the config on SIGHUP (POSIX, main thread only). uvicorn handles only SIGINT and SIGTERM, so without
+    this a SIGHUP would end the process. Returns whether the handler was installed."""
+    if app.state.config_path is None or not hasattr(signal, "SIGHUP"):
+        return False
+    tasks = app.state.sighup_tasks = set()
+
+    async def run():
+        try:
+            await reload.reload(app)        # logs its own outcome
+        except reload.ReloadError:
+            pass
+
+    def handle():
+        t = asyncio.ensure_future(run())
+        tasks.add(t)
+        t.add_done_callback(tasks.discard)
+    try:
+        asyncio.get_running_loop().add_signal_handler(signal.SIGHUP, handle)
+    except (NotImplementedError, RuntimeError, ValueError):
+        return False
+    log.info("config: send SIGHUP or POST /admin/api/reload to reload %s", app.state.config_path)
+    return True

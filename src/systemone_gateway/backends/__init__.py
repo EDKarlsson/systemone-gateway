@@ -8,23 +8,41 @@ from .upstream import Upstream
 KINDS = {"mock", "systemone_http"}
 
 
-def build_all(cfg: Config) -> tuple[dict[str, Backend], dict[str, Upstream]]:
+def check(cfg: Config) -> None:
+    """Raise ValueError for a model build_all cannot build. Runs before anything is created."""
+    for name, m in cfg.models.items():
+        if m.backend not in KINDS:
+            raise ValueError(f"model {name!r}: unknown backend {m.backend!r}; known: {sorted(KINDS)}")
+        if m.backend == "systemone_http" and cfg.upstream_for(name) is None:
+            raise ValueError(f"model {name!r}: systemone_http needs `upstream` or `base_url`")
+
+
+def build_all(cfg: Config, old_backends: dict[str, Backend] | None = None,
+              old_upstreams: dict[str, Upstream] | None = None,
+              log_dir: str | None = None) -> tuple[dict[str, Backend], dict[str, Upstream]]:
+    """Backends and upstreams for `cfg`. On a reload, pass the running ones: an upstream whose key and settings
+    are unchanged is reused (its process and client stay), and so is a backend whose settings and upstream are."""
+    check(cfg)
+    old_backends, old_upstreams = old_backends or {}, old_upstreams or {}
+    log_dir = cfg.server.log_dir if log_dir is None else log_dir
     upstreams: dict[str, Upstream] = {}
     backends: dict[str, Backend] = {}
     for name, m in cfg.models.items():
+        old = old_backends.get(name)
         if m.backend == "mock":
-            backends[name] = MockBackend(name, m)
-        elif m.backend == "systemone_http":
-            found = cfg.upstream_for(name)
-            if found is None:
-                raise ValueError(f"model {name!r}: systemone_http needs `upstream` or `base_url`")
-            key, ucfg = found
-            if key not in upstreams:
-                upstreams[key] = Upstream(key, ucfg, cfg.server.log_dir)
-            backends[name] = SystemOneHTTPBackend(name, m, upstreams[key])
+            b = old if isinstance(old, MockBackend) and old.cfg == m else MockBackend(name, m)
         else:
-            raise ValueError(f"model {name!r}: unknown backend {m.backend!r}; known: {sorted(KINDS)}")
+            key, ucfg = cfg.upstream_for(name)
+            if key not in upstreams:
+                prev = old_upstreams.get(key)
+                upstreams[key] = prev if prev is not None and prev.cfg == ucfg else Upstream(key, ucfg, log_dir)
+            up = upstreams[key]
+            same = isinstance(old, SystemOneHTTPBackend) and old.upstream is up
+            b = old if same and old.cfg == m else SystemOneHTTPBackend(name, m, up)
+            if same and b is not old:              # settings changed, server did not: keep what is known of it
+                b.status, b.last_error = old.status, old.last_error
+        backends[name] = b
     return backends, upstreams
 
 
-__all__ = ["Backend", "BackendRejected", "BackendUnavailable", "Upstream", "build_all"]
+__all__ = ["Backend", "BackendRejected", "BackendUnavailable", "Upstream", "build_all", "check"]
