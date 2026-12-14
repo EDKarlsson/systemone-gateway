@@ -84,7 +84,7 @@ async def test_load_path_posts_the_upstream_model_and_already_loaded_is_ok():
             for _ in range(2):
                 r = await c.act("/admin/api/models/kev/load")
                 assert r.status_code == 200, r.text
-                assert r.json()["how"] == "loaded"
+                assert r.json()["how"] == "loading"          # llama-server answers once the load has started
             assert httpx.get(f"http://127.0.0.1:{port}/loaded").json()["loaded"] == ["kev.gguf"]
             r = await c.act("/admin/api/models/kev/unload")
             assert r.status_code == 200 and r.json() == {"model": "kev", "how": "unloaded"}
@@ -132,7 +132,7 @@ async def test_unload_on_server_started_by_hand_without_unload_path_is_409():
                 assert "no unload_path" in r.json()["detail"] and "not started by the gateway" in r.json()["detail"]
                 assert hand.returncode is None
                 r = await c.act("/admin/api/upstreams/studio/stop")
-                assert r.status_code == 409 and "not started by the gateway" in r.json()["detail"]
+                assert r.status_code == 409 and "not running under the gateway" in r.json()["detail"]
                 r = await c.act("/admin/api/upstreams/studio/start")
                 assert r.status_code == 409 and "no launch command" in r.json()["detail"]
     finally:
@@ -231,3 +231,53 @@ async def test_upstream_buttons_follow_state():
             await c.act("/admin/api/upstreams/u/start")
             html = (await c.get("/ui/partials/status")).text
             assert "/ui/actions/upstreams/u/stop" in html and "hx-confirm" in html
+
+
+async def test_failed_load_does_not_leave_a_phantom_resident():
+    """Found on the Mac: a large model whose server is down stayed "resident", so the next switch tried to free it."""
+    pa = free_port()
+    app = app_for({"down": {"base_url": f"http://127.0.0.1:{free_port()}"}, "a": launched(pa)}, {
+        "clef": {"backend": "systemone_http", "upstream": "down", "large": True},
+        "big-a": {"backend": "systemone_http", "upstream": "a", "large": True},
+    })
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            r = await c.act("/admin/api/models/clef/load")
+            assert r.status_code == 503
+            assert app.state.gate.resident is None
+            r = await c.act("/admin/api/models/big-a/load")
+            assert r.status_code == 200 and r.json()["resident"] == "big-a"
+            assert app.state.gate.last_eviction is None             # nothing to free: clef never came up
+            r = await c.c.post("/v1/systemone", json={**REQ, "model": "clef"})
+            assert r.status_code == 503 and app.state.gate.resident is None
+
+
+async def test_running_server_that_refuses_the_token_says_so(monkeypatch):
+    """Found on the Mac: Unsloth without its token was reported as "not answering"."""
+    monkeypatch.delenv("MISSING_TOKEN", raising=False)
+    port = free_port()
+    hand = await started_by_hand(port)
+    try:
+        app = app_for({"studio": {"base_url": f"http://127.0.0.1:{port}", "health_path": "/v1/models/status",
+                                  "token_env": "MISSING_TOKEN"}},
+                      {"clef": {"backend": "systemone_http", "upstream": "studio"}})
+        async with app.router.lifespan_context(app):
+            async with Client(app) as c:
+                r = await c.act("/admin/api/models/clef/load")
+                assert r.status_code == 503
+                assert "running but answered HTTP 401" in r.json()["detail"]
+                assert "MISSING_TOKEN is not set" in r.json()["detail"]
+    finally:
+        hand.terminate()
+        await hand.wait()
+
+
+async def test_second_stop_says_not_running():
+    port = free_port()
+    app = app_for({"u": launched(port)}, {"m": {"backend": "systemone_http", "upstream": "u"}})
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            await c.act("/admin/api/upstreams/u/start")
+            await c.act("/admin/api/upstreams/u/stop")
+            r = await c.act("/admin/api/upstreams/u/stop")
+            assert r.status_code == 409 and "already stopped" in r.json()["detail"]

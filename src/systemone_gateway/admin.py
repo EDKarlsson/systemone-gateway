@@ -341,8 +341,10 @@ async def control(app: FastAPI, what: str, target: str, action: str) -> tuple[in
     gate = app.state.gate
     known = app.state.registry if what == "model" else app.state.upstreams
     if action not in ACTIONS[what]:
+        log.warning("admin: %s %s %s: unknown action", action, what, target)
         return 404, {"detail": f"unknown action {action!r}; use one of {', '.join(ACTIONS[what])}"}
     if target not in known:
+        log.warning("admin: %s %s %s: unknown %s", action, what, target, what)
         return 404, {"detail": f"unknown {what} {target!r}"}
     fn = getattr(gate, action if what == "model" else f"{action}_upstream")
     try:

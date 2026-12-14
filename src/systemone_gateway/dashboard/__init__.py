@@ -19,7 +19,7 @@ from ..config import Config
 HERE = Path(__file__).parent
 STATIC = HERE / "static"
 # Plain words for the `how` of a finished action.
-HOW = {"loaded": "loaded", "started": "running; the model loads on its first request",
+HOW = {"loaded": "loaded", "loading": "loading; the Overview shows when it is loaded", "started": "running; the model loads on its first request",
        "unloaded": "unloaded", "stopped": "stopped", "stopped upstream": "its upstream was stopped",
        "already stopped": "already stopped"}
 

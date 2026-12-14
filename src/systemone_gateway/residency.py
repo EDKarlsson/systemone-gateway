@@ -82,6 +82,12 @@ class LargeModelGate:
             self._enter(key)                      # counted before the lock is released, so a switch waits for it
         try:
             yield
+        except BaseException:
+            # start() or the request failed: if the model never came up, it holds no memory, so it must not be
+            # recorded as resident (the next switch would try to free it)
+            if self.resident == name and b.status in ("error", "stopped"):
+                self.resident = None
+            raise
         finally:
             self._leave(key)
 
@@ -161,7 +167,8 @@ class LargeModelGate:
             # llama-server answers 400 when the model is already loaded: the goal is met
             if r.status_code >= 400 and "already" not in r.text.lower():
                 raise ControlError(502, f"{up.key} refused to load {target}: HTTP {r.status_code}: {r.text[:200]}")
-            return {"model": name, "how": "loaded", "resident": self.resident}
+            # llama-server answers once the load has started; GET /models shows "loading" until it is done
+            return {"model": name, "how": "loading", "resident": self.resident}
 
     async def unload(self, name: str) -> dict:
         async with self._switch:
@@ -186,7 +193,8 @@ class LargeModelGate:
     async def stop_upstream(self, key: str) -> dict:
         up = self.upstreams[key]
         if up.proc is None:
-            raise ControlError(409, f"upstream {key} was not started by the gateway, so it will not stop it")
+            raise ControlError(409, f"upstream {key} is not running under the gateway (the gateway did not start it, "
+                                    "or it is already stopped), so there is nothing for it to stop")
         async with self._switch:
             await self._drain(key)
             await self._stop_upstream(up)

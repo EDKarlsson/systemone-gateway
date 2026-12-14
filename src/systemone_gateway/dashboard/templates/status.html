@@ -53,7 +53,7 @@
       <td><span class="badge {{ m.status }}">{{ m.status }}</span></td>
       <td>{{ m.upstream or "" }}</td>
       <td>{% if m.large %}yes{% if s.large_model is defined and s.large_model.resident == m.name %}, resident{% endif %}{% endif %}</td>
-      <td class="small warn">{{ m.error or "" }}</td>
+      <td>{% if m.error %}<span class="small warn">{{ m.error }}</span>{% endif %}</td>
       <td class="actions">{% set name = m.name %}{% include "model_actions.html" %}</td>
     </tr>
   {% endfor %}
