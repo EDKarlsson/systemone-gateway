@@ -1,16 +1,19 @@
 {% extends "base.html" %}
 {% block content %}
 <table>
-  <thead><tr><th>Model</th><th>Backend</th><th>Upstream</th><th>Large</th><th>License</th></tr></thead>
+  <thead><tr><th>Model</th><th>Backend</th><th>Upstream</th><th>Large</th><th>License</th><th>Actions</th></tr></thead>
   <tbody>
   {% for name, m in models.items() %}
     <tr id="model-{{ name }}">
       <td>{{ name }}</td><td>{{ m.backend }}</td>
       <td>{{ m.upstream or (("model:" ~ name) if m.base_url else "") }}</td>
       <td>{{ "yes" if m.large else "" }}</td><td>{{ m.license or "" }}</td>
+      <td class="actions">{% include "model_actions.html" %}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
-<p class="note">Load and unload buttons come with issue #15.</p>
+<div id="action-result" aria-live="polite"></div>
+<p class="note">Load warms a model the way a request would, so the one-large-model rule applies. Unload frees its
+memory through the upstream's <code>unload_path</code>, or by stopping an upstream the gateway launched.</p>
 {% endblock %}

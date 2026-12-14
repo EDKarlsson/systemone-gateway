@@ -57,3 +57,8 @@ select { font: inherit; padding: 0.3rem; border: 1px solid var(--line); border-r
 .ll.warning { color: #9a6700; }
 .ll.error, .ll.critical { color: #b3261e; }
 @media (prefers-color-scheme: dark) { .ll.warning { color: #e3b341; } .ll.error, .ll.critical { color: #ff8a80; } }
+.actions { white-space: nowrap; }
+.actions button { padding: 0.15rem 0.55rem; font-size: 0.85rem; margin-right: 0.25rem; }
+.result { padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+.result.ok { border-color: #1a7f37; }
+.result.warn { border-color: #b3261e; }

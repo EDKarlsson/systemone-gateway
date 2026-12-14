@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Load, unload, start and stop from the dashboard (#15): buttons on the Overview and Models pages (stop asks for
+  confirmation), and `POST /admin/api/models/{name}/load|unload` and `POST /admin/api/upstreams/{key}/start|stop`.
+  Load applies the one-large-model rule as a request would; unload uses `unload_path` or stops an upstream the
+  gateway launched, and answers 409 when neither is possible. New upstream option `load_path` (llama-server
+  router: `/models/load`). Each action is logged. Unauthenticated POSTs under `/ui` now get 401.
 - Recent requests on the Overview (#17): the last 500 `/v1/systemone` requests kept in memory (time, model,
   status, latency, request id, error) and, per model, request count, p50 and p95 latency and error rate. Refreshes
   every 5 s; request ids link to their lines on the Logs page. New `GET /admin/api/requests`. Request bodies are

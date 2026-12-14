@@ -5,7 +5,8 @@ Answers every choice with its first option, every noul with 0.7, every score wit
 A request whose state is "reject me" gets a 422, like kev's input gate. States "late400" and "late500" and model
 "lategone" get oMLX's late-failure shape (HTTP 200 with an OpenAI error body); state "too long" gets oMLX's 413.
 A state "sleep:N" waits N seconds before answering. POST /models/unload records the model (llama-server router
-shape); GET /unloaded lists what was unloaded. GET /health, /models (llama-server router),
+shape); GET /unloaded lists what was unloaded. POST /models/load
+records loads (400 if already loaded), GET /loaded lists them. GET /health, /models (llama-server router),
 /api/settings/systemone (Unsloth Studio) and /v1/models/status (oMLX, needs "Bearer omlx-key") report loaded models.
 """
 import json
@@ -15,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 UNLOADED: list[str] = []
+LOADED: list[str] = []
 
 
 class H(BaseHTTPRequestHandler):
@@ -48,6 +50,8 @@ class H(BaseHTTPRequestHandler):
                                         {"id": "cold", "loaded": False, "is_loading": False}]})
         elif self.path == "/unloaded":
             self._send(200, {"unloaded": UNLOADED})
+        elif self.path == "/loaded":
+            self._send(200, {"loaded": LOADED})
         else:
             self._send(404, {"detail": "not found"})
 
@@ -61,6 +65,11 @@ class H(BaseHTTPRequestHandler):
                                                   "type": "invalid_request_error"}})
             UNLOADED.append(model)
             return self._send(200, {"status": "ok"})
+        if self.path == "/models/load":                       # llama-server router
+            if req["model"] in LOADED:
+                return self._send(400, {"error": {"code": 400, "message": "model is already loaded"}})
+            LOADED.append(req["model"])
+            return self._send(200, {"success": True})
         if self.path.startswith("/models/unload"):
             UNLOADED.append(req["model"])
             return self._send(200, {"success": True})

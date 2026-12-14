@@ -1,0 +1,3 @@
+{# Load and unload buttons for model `name`; results go to #action-result on the same page. #}
+<button hx-post="/ui/actions/models/{{ name | urlencode }}/load" hx-target="#action-result">Load</button>
+<button hx-post="/ui/actions/models/{{ name | urlencode }}/unload" hx-target="#action-result">Unload</button>
