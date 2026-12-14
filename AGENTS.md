@@ -25,6 +25,7 @@ Linux without any model.
 | `src/systemone_gateway/admin.py` | Dashboard (`/ui`) and admin API (`/admin/api`) behind the local-only guard (SPEC 3.4) |
 | `src/systemone_gateway/dashboard/` | Dashboard pages: Jinja2 templates, vendored htmx and CSS (`static/VENDORED.md`) |
 | `src/systemone_gateway/logview.py` | Logs page reads: list, tail and follow files confined to `log_dir`, line filters |
+| `src/systemone_gateway/recent.py` | Recent `/v1/systemone` requests in a bounded in-memory buffer, per-model latency summary |
 | `src/systemone_gateway/status.py` | Live state for the dashboard: upstream health, loaded models, residency (read only) |
 | `src/systemone_gateway/residency.py` | The one-large-model rule (SPEC 3.3) |
 | `src/systemone_gateway/wrap.py` | Serves a Python decision class as a System One server |

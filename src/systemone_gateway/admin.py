@@ -212,6 +212,13 @@ def install(app: FastAPI, cfg: Config, api_key: str | None) -> None:
     from fastapi.responses import StreamingResponse
     from . import logview
 
+    @api.get("/requests")
+    async def requests(model: str | None = None, limit: int = Query(100, ge=1, le=500)):
+        """Recent /v1/systemone requests (newest first, in memory) and a per-model latency and error summary."""
+        r = app.state.recent
+        return {"size": r.size, "keeps_bodies": r.keep_bodies, "summary": r.summary(),
+                "requests": r.list(model, limit)}
+
     @api.get("/logs")
     async def logs_list():
         """Log files in server.log_dir (current and rotated). Nothing else on disk is reachable."""

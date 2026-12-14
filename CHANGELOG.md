@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recent requests on the Overview (#17): the last 500 `/v1/systemone` requests kept in memory (time, model,
+  status, latency, request id, error) and, per model, request count, p50 and p95 latency and error rate. Refreshes
+  every 5 s; request ids link to their lines on the Logs page. New `GET /admin/api/requests`. Request bodies are
+  not kept unless the new `server.keep_request_bodies` is true.
 - Logs page (#16): pick `gateway.log` or an upstream's log, tail 200 to 5000 lines (older lines come from the
   rotated files), filter by level, model, status class and text, and Follow to refresh every 2 s. Request lines link
   to the model's row on the Models page. New `GET /admin/api/logs`, `/admin/api/logs/{name}` and a server-sent

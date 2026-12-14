@@ -232,6 +232,8 @@ Every response from these routes carries `X-Frame-Options: DENY`, a CSP with `fr
 | `POST /admin/api/login`, `POST /admin/api/logout` | Session cookie when an API key is set |
 | `GET /admin/api/info` | Version, auth mode, server settings, upstreams (no secrets) |
 | `GET /admin/api/status` | Live state: per upstream health, process, and the models it reports loaded; per model the gateway's state and last error; the resident large model. Read only, probes at most every 2 s |
+| `GET /admin/api/requests` | The last 500 `/v1/systemone` requests, newest first (`model`, `limit` up to 500): time, model, status, latency at the gateway, request id, error; plus per model over the buffer: count, errors (status 400 or more), error rate, p50 and p95 latency (nearest rank, failed requests included). In memory only, cleared on restart. Request bodies are kept only with `server.keep_request_bodies: true` |
+| `GET /ui/partials/requests` | The Overview's request table and per-model latency, polled every 5 s |
 | `GET /admin/api/logs` | Log files in `server.log_dir` (current and rotated, `gateway.log` first); nothing else on disk |
 | `GET /admin/api/logs/{name}` | Last `tail` lines (at most 5000; continues into `name.1`, `name.2` for older lines), filtered by `level` (that level or worse), `model`, `status` (`200`, `4xx`), `q` (substring) |
 | `GET /admin/api/logs/{name}/stream` | Server-sent events: one `data:` JSON string per line appended after connecting; follows rotation and truncation |
