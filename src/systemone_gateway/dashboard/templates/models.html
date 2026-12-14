@@ -4,7 +4,7 @@
   <thead><tr><th>Model</th><th>Backend</th><th>Upstream</th><th>Large</th><th>License</th></tr></thead>
   <tbody>
   {% for name, m in models.items() %}
-    <tr>
+    <tr id="model-{{ name }}">
       <td>{{ name }}</td><td>{{ m.backend }}</td>
       <td>{{ m.upstream or (("model:" ~ name) if m.base_url else "") }}</td>
       <td>{{ "yes" if m.large else "" }}</td><td>{{ m.license or "" }}</td>

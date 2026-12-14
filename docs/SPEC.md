@@ -232,6 +232,10 @@ Every response from these routes carries `X-Frame-Options: DENY`, a CSP with `fr
 | `POST /admin/api/login`, `POST /admin/api/logout` | Session cookie when an API key is set |
 | `GET /admin/api/info` | Version, auth mode, server settings, upstreams (no secrets) |
 | `GET /admin/api/status` | Live state: per upstream health, process, and the models it reports loaded; per model the gateway's state and last error; the resident large model. Read only, probes at most every 2 s |
+| `GET /admin/api/logs` | Log files in `server.log_dir` (current and rotated, `gateway.log` first); nothing else on disk |
+| `GET /admin/api/logs/{name}` | Last `tail` lines (at most 5000; continues into `name.1`, `name.2` for older lines), filtered by `level` (that level or worse), `model`, `status` (`200`, `4xx`), `q` (substring) |
+| `GET /admin/api/logs/{name}/stream` | Server-sent events: one `data:` JSON string per line appended after connecting; follows rotation and truncation |
+| `GET /ui/partials/logs` | The Logs page's lines; re-polled every 2 s while Follow is ticked |
 | `GET /ui/partials/status` | The Overview's live tables, polled by htmx every 5 s |
 | `GET /ui`, `/ui/models`, `/ui/logs`, `/ui/hf`, `/ui/config` | Dashboard pages (Jinja2 + htmx); a sign-in form instead when a key is set and the browser has no session |
 | `GET /ui/static/*` | htmx and the stylesheet, shipped in the package (`src/systemone_gateway/dashboard/static`); nothing is loaded from other hosts |
@@ -241,6 +245,11 @@ loaded: llama-server router `GET /models` (`status.value`), Unsloth Studio `GET 
 (`loaded_model`, `loading_model`), oMLX `GET /v1/models/status` (`loaded`, `is_loading`). Without `kind` only health
 is shown. `ui_url` (default from `kind`) adds a link to the server's own UI. Reading status never launches,
 loads or unloads anything.
+
+A log `name` must be one of the files that `GET /admin/api/logs` lists: a plain file (not a symlink) directly in
+`log_dir` whose name matches `*.log` or `*.log.N`. Files are opened with `O_NOFOLLOW`, so a `..` path, an absolute
+path or a link swapped in later is a 404 or ends the stream. Request lines (`METHOD path status NNms model=x`)
+are parsed from `gateway.log`; there is no separate request log.
 
 Pages carry the CSRF token in `hx-headers`, and htmx is configured for the CSP (`allowEval: false`,
 `includeIndicatorStyles: false`, `selfRequestsOnly: true`), so there is no inline script or style.

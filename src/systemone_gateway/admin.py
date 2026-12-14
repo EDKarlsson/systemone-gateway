@@ -207,6 +207,44 @@ def install(app: FastAPI, cfg: Config, api_key: str | None) -> None:
         """Live state: upstream health and processes, what each upstream has loaded, models, residency."""
         return await app.state.status.read()
 
+    from fastapi import HTTPException, Query
+    from fastapi.responses import StreamingResponse
+    from . import logview
+
+    @api.get("/logs")
+    async def logs_list():
+        """Log files in server.log_dir (current and rotated). Nothing else on disk is reachable."""
+        d = cfg.server.log_dir
+        return {"enabled": bool(d), "log_dir": d, "files": logview.list_logs(d)}
+
+    @api.get("/logs/{name}")
+    async def logs_tail(name: str, tail: int = Query(200, ge=0, le=logview.MAX_TAIL),
+                        level: str | None = None, model: str | None = None, status: str | None = None,
+                        q: str | None = None):
+        """The last `tail` lines of a listed log (continuing into rotated copies), then filtered."""
+        try:
+            lines = [logview.parse(t) for t in logview.tail(cfg.server.log_dir, name, tail)]
+        except logview.LogNotFound:
+            raise HTTPException(404, f"no log named {name!r} in the log directory")
+        keep = [vars(x) for x in lines if logview.matches(x, level, model, status, q)]
+        return {"name": name, "lines": keep}
+
+    @api.get("/logs/{name}/stream")
+    async def logs_stream(name: str):
+        """Server-sent events: one `data:` message (a JSON string) per line appended after connecting."""
+        try:
+            gen = logview.follow(cfg.server.log_dir, name)
+            first = await gen.__anext__()           # resolves the name now, so an unknown one is a 404
+        except logview.LogNotFound:
+            raise HTTPException(404, f"no log named {name!r} in the log directory")
+
+        async def events():
+            yield first
+            async for e in gen:
+                yield e
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"cache-control": "no-store", "x-accel-buffering": "no"})
+
     @api.get("/info")
     async def info():
         """Gateway settings as the dashboard needs them. Secrets are never included."""

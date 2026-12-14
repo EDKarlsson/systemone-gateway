@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Logs page (#16): pick `gateway.log` or an upstream's log, tail 200 to 5000 lines (older lines come from the
+  rotated files), filter by level, model, status class and text, and Follow to refresh every 2 s. Request lines link
+  to the model's row on the Models page. New `GET /admin/api/logs`, `/admin/api/logs/{name}` and a server-sent
+  events stream at `/admin/api/logs/{name}/stream`. Only files listed in `log_dir` can be read. Says so when file
+  logging is off.
+- Successful `GET`s of `/ui/static/*` and `/ui/partials/*` are logged at DEBUG instead of INFO, so dashboard
+  polling does not fill `gateway.log`. Errors there are still logged as warnings.
 - Overview shows live state (#14): each upstream's health (up, starting, exited, stopped, down), the process the
   gateway launched, and the models the upstream reports loaded (llama-server router, Unsloth Studio, oMLX, chosen
   with the new optional `kind` on an upstream); each model's gateway state and last error; the resident large model.

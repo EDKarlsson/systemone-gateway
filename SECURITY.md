@@ -72,8 +72,9 @@ covers every route under those paths; the first four rules below are enforced an
 - **Off on non-loopback binds** unless `SYSTEMONE_GATEWAY_API_KEY` is set; when it is set, admin calls need the key
   or a session from logging in with it.
 - **No secrets in responses:** the admin API may report which `token_env` variables are set, never their values.
-- **Confined file access** (planned with the logs and inventory pages, #16 and #18): log reads stay inside
-  `log_dir`, and cache deletes stay inside the scanned cache roots.
+- **Confined file access:** log reads (#16) only open files listed in `log_dir` (regular files named `*.log` or
+  `*.log.N`, no symlinks, opened with `O_NOFOLLOW`); any other name is a 404. Cache deletes (planned with #18)
+  will stay inside the scanned cache roots.
 
 ### Out of scope
 

@@ -17,6 +17,10 @@ from .residency import LargeModelGate
 from .schema import BadBackendResponse, SystemOneRequest, check_response
 
 
+# Successful GETs under these paths are logged at DEBUG: the Logs page's Follow polls every 2 s.
+QUIET_PREFIXES = ("/ui/static/", "/ui/partials/")
+
+
 def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
     api_key = api_key if api_key is not None else os.environ.get("SYSTEMONE_GATEWAY_API_KEY") or None
     registry, upstreams = backends.build_all(cfg)
@@ -63,7 +67,12 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
             error = getattr(request.state, "error", None)
             line = (f"{request.method} {request.url.path} {resp.status_code} {ms:.0f}ms"
                     + (f" model={model}" if model else "") + f" id={rid[:12]}" + (f" error={error}" if error else ""))
-            (log.info if resp.status_code < 400 else log.warning)(line)
+            if resp.status_code >= 400:
+                log.warning(line)
+            elif request.method == "GET" and request.url.path.startswith(QUIET_PREFIXES):
+                log.debug(line)             # dashboard polling and assets would bury requests in the log
+            else:
+                log.info(line)
         return resp
 
     @app.get("/healthz")
