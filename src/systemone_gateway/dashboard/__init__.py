@@ -3,11 +3,12 @@
 Everything is served by the gateway itself; pages load nothing from other hosts. The guard in admin.py runs before
 every route here. Pages carry the CSRF token in `hx-headers`, so htmx requests pass the guard without page script.
 """
+import asyncio
 import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -72,10 +73,12 @@ def mount(app: FastAPI, cfg: Config, guard) -> None:
         """The log lines, re-rendered with their own polling trigger: every 2 s while Follow is ticked."""
         if not guard.authenticated(request):
             return HTMLResponse("Sign in again to read logs.", 401)
-        try:
-            raw = logview.tail(cfg.server.log_dir, name, max(0, min(tail, logview.MAX_TAIL)))
+        if not logview.valid_level(level):
+            return PlainTextResponse("Unknown level.", 422)
+        try:                                        # file reads run in a worker thread, off the event loop
+            raw = await asyncio.to_thread(logview.tail, cfg.server.log_dir, name, max(0, min(tail, logview.MAX_TAIL)))
         except logview.LogNotFound:
-            return HTMLResponse(f"No log named {name!r}.", 404)
+            return PlainTextResponse("No such log file.", 404)    # never echo the request's name as HTML
         lines = [x for x in map(logview.parse, raw)
                  if logview.matches(x, level or None, model or None, status or None, q or None)]
         return templates.TemplateResponse(request, "log_lines.html", {

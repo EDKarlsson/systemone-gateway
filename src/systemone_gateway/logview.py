@@ -21,6 +21,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+\.log(\.[0-9]+)?$")
 LINE_RE = re.compile(r"^(?P<time>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) (?P<level>[A-Z]+) (?P<logger>[\w.-]+): (?P<msg>.*)$")
 REQ_RE = re.compile(r"^(?P<method>[A-Z]+) (?P<path>\S+) (?P<status>\d{3}) (?P<ms>\d+)ms(?: model=(?P<model>\S+))?")
 MAX_TAIL = 5000
+MAX_TAIL_BYTES = 8 * 1024 * 1024   # a tail never reads more than this per file, even without newlines
 CHUNK = 64 * 1024
 LEVELS = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
@@ -41,8 +42,10 @@ def list_logs(log_dir: str | None) -> list[dict]:
                 out.append({"name": e.name, "size": st.st_size, "modified": st.st_mtime})
 
     def key(d):
-        base, _, n = d["name"].partition(".log")
-        return (base != "gateway", base, int(n[1:]) if n else 0)
+        m = NAME_RE.match(d["name"])                # group 1 is only a terminal ".N" rotation suffix
+        n = m.group(1)
+        base = d["name"][:-len(n)] if n else d["name"]
+        return (base != "gateway.log", base, int(n[1:]) if n else 0)
     return sorted(out, key=key)
 
 
@@ -59,15 +62,19 @@ def _open(path: Path):
 
 def _last_lines(path: Path, n: int) -> list[str]:
     """The last n lines of one file, reading backwards in chunks."""
+    chunks, newlines, read = [], 0, 0
     with _open(path) as f:
         f.seek(0, os.SEEK_END)
-        pos, buf = f.tell(), b""
-        while pos > 0 and buf.count(b"\n") <= n:
+        pos = f.tell()
+        while pos > 0 and newlines <= n and read < MAX_TAIL_BYTES:
             step = min(CHUNK, pos)
             pos -= step
             f.seek(pos)
-            buf = f.read(step) + buf
-    lines = buf.decode("utf-8", "replace").splitlines()
+            chunk = f.read(step)
+            chunks.append(chunk)
+            newlines += chunk.count(b"\n")
+            read += len(chunk)
+    lines = b"".join(reversed(chunks)).decode("utf-8", "replace").splitlines()
     return lines[-n:] if n else []
 
 
@@ -106,10 +113,15 @@ def parse(text: str) -> Line:
     return line
 
 
+def valid_level(level: str | None) -> bool:
+    return not level or level.upper() in LEVELS
+
+
 def matches(line: Line, level: str | None = None, model: str | None = None, status: str | None = None,
             q: str | None = None) -> bool:
     """level: that level or worse. status: "200", "4xx" or "5xx". q: case-insensitive substring."""
     if level:
+        level = level.upper()
         if line.level is None or line.level not in LEVELS or LEVELS.index(line.level) < LEVELS.index(level):
             return False
     if model and line.model != model:
@@ -127,6 +139,10 @@ def matches(line: Line, level: str | None = None, model: str | None = None, stat
     return True
 
 
+def _event(raw: bytes) -> str:
+    return "data: " + json.dumps(raw.decode("utf-8", "replace")) + "\n\n"
+
+
 async def follow(log_dir: str | None, name: str, poll_s: float = 0.5):
     """Yield SSE messages for lines appended to `name` after the call. Reopens the file when it is rotated or
     truncated. Ends when the file disappears from the listing."""
@@ -137,18 +153,26 @@ async def follow(log_dir: str | None, name: str, poll_s: float = 0.5):
     yield ": following " + name + "\n\n"            # comment line: lets the client see the stream is open
     try:
         while True:
-            chunk = f.read()
+            chunk = await asyncio.to_thread(f.read, CHUNK)  # file reads stay off the event loop
             if chunk:
                 data = partial + chunk
                 *complete, partial = data.split(b"\n")
                 for raw in complete:
-                    yield "data: " + json.dumps(raw.decode("utf-8", "replace")) + "\n\n"
+                    yield _event(raw)
                 continue
             await asyncio.sleep(poll_s)
             try:
                 st = os.stat(path, follow_symlinks=False)
             except FileNotFoundError:
-                return
+                st = None
+            if st is None or st.st_ino != ino:      # rotated or removed: drain what the old file still has
+                rest = partial + await asyncio.to_thread(f.read)
+                for raw in rest.split(b"\n"):
+                    if raw:
+                        yield _event(raw)
+                partial = b""
+                if st is None:
+                    return
             if st.st_ino != ino or st.st_size < f.tell():   # rotated or truncated: start the new file
                 f.close()
                 try:

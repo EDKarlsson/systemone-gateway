@@ -188,3 +188,50 @@ async def test_dashboard_polling_not_logged_at_info(logs):
     assert any(m.startswith("GET /ui/logs 200") for m in info)
     assert not any("/ui/static/" in m or "/ui/partials/" in m for m in info)
     assert any(m.startswith("GET /ui/partials/logs 404") and lvl == "WARNING" for m, lvl in seen.items())
+
+
+# Codex review on PR 31
+
+
+def test_listing_survives_log_in_name(logs):
+    """An upstream key like `llama.log.server` makes `llama.log.server.log`; only a terminal .N is a rotation."""
+    (logs / "llama.log.server.log").write_text("x\n")
+    names = [f["name"] for f in logview.list_logs(str(logs))]
+    assert names[:2] == ["gateway.log", "gateway.log.1"]
+    assert "llama.log.server.log" in names
+    assert logview.tail(str(logs), "llama.log.server.log", 5) == ["x"]
+
+
+async def test_unknown_name_is_not_echoed_as_html(logs):
+    async with client(make(logs)) as c:
+        r = await c.get("/ui/partials/logs", params={"name": "<h1>injected</h1>"})
+        assert r.status_code == 404
+        assert r.headers["content-type"].startswith("text/plain") and "<h1>" not in r.text
+
+
+async def test_level_is_validated_and_case_insensitive(logs):
+    async with client(make(logs)) as c:
+        assert (await c.get("/admin/api/logs/gateway.log", params={"level": "bogus"})).status_code == 422
+        assert (await c.get("/ui/partials/logs", params={"name": "gateway.log", "level": "bogus"})).status_code == 422
+        r = await c.get("/admin/api/logs/gateway.log", params={"level": "error"})
+        assert r.status_code == 200 and all("ERROR" in x["text"] for x in r.json()["lines"])
+
+
+def test_tail_bounded_on_newline_free_file(logs):
+    (logs / "big.log").write_bytes(b"x" * (logview.MAX_TAIL_BYTES + 3 * logview.CHUNK))
+    lines = logview.tail(str(logs), "big.log", 10)
+    assert len(lines) == 1 and len(lines[0]) <= logview.MAX_TAIL_BYTES
+
+
+async def test_follow_drains_old_file_on_rotation(logs):
+    gen = logview.follow(str(logs), "llama.log", poll_s=0.05)
+    await anext(gen)
+    first = asyncio.ensure_future(anext(gen))
+    await asyncio.sleep(0.01)                       # generator is now in its poll sleep
+    with open(logs / "llama.log", "a") as f:
+        f.write("last-before-rotation\n")
+    os.rename(logs / "llama.log", logs / "llama.log.1")
+    (logs / "llama.log").write_text("first-after\n")
+    got = [await asyncio.wait_for(first, 2), await asyncio.wait_for(anext(gen), 2)]
+    assert got == ["data: " + json.dumps(s) + "\n\n" for s in ("last-before-rotation", "first-after")]
+    await gen.aclose()

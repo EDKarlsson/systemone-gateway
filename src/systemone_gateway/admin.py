@@ -16,6 +16,7 @@ So every request here must pass:
 
 Responses never contain secrets: upstream tokens are reported only as the env var name and whether it is set.
 """
+import asyncio
 import hashlib
 import hmac
 import ipaddress
@@ -215,17 +216,20 @@ def install(app: FastAPI, cfg: Config, api_key: str | None) -> None:
     async def logs_list():
         """Log files in server.log_dir (current and rotated). Nothing else on disk is reachable."""
         d = cfg.server.log_dir
-        return {"enabled": bool(d), "log_dir": d, "files": logview.list_logs(d)}
+        return {"enabled": bool(d), "log_dir": d, "files": await asyncio.to_thread(logview.list_logs, d)}
 
     @api.get("/logs/{name}")
     async def logs_tail(name: str, tail: int = Query(200, ge=0, le=logview.MAX_TAIL),
                         level: str | None = None, model: str | None = None, status: str | None = None,
                         q: str | None = None):
         """The last `tail` lines of a listed log (continuing into rotated copies), then filtered."""
-        try:
-            lines = [logview.parse(t) for t in logview.tail(cfg.server.log_dir, name, tail)]
+        if not logview.valid_level(level):
+            raise HTTPException(422, f"level must be one of {', '.join(logview.LEVELS)}")
+        try:                                        # file reads run in a worker thread, off the event loop
+            raw = await asyncio.to_thread(logview.tail, cfg.server.log_dir, name, tail)
         except logview.LogNotFound:
             raise HTTPException(404, f"no log named {name!r} in the log directory")
+        lines = [logview.parse(t) for t in raw]
         keep = [vars(x) for x in lines if logview.matches(x, level, model, status, q)]
         return {"name": name, "lines": keep}
 
