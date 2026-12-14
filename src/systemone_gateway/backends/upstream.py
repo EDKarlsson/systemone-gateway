@@ -26,14 +26,17 @@ class Upstream:
                                         headers={"authorization": f"Bearer {token}"} if token else None)
         self.proc: asyncio.subprocess.Process | None = None
         self.ready = False
+        self.last_health: tuple[float, bool] | None = None    # (unix time, answered 200), for the dashboard
         self._lock = asyncio.Lock()
 
     async def _healthy(self) -> bool:
         try:
             r = await self.client.get(f"{self.base_url}{self.cfg.health_path}", timeout=5)
-            return r.status_code == 200
+            ok = r.status_code == 200
         except httpx.HTTPError:
-            return False
+            ok = False
+        self.last_health = (time.time(), ok)
+        return ok
 
     async def ensure(self) -> None:
         async with self._lock:

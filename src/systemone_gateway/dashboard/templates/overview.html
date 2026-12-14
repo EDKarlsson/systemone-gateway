@@ -7,21 +7,7 @@
   <dt>Default model</dt><dd>{{ info.server.default_model or "none" }}</dd>
   <dt>Log directory</dt><dd>{{ info.server.log_dir or "file logging off" }}</dd>
 </dl>
-<h2>Upstreams</h2>
-{% if info.upstreams %}
-<table>
-  <thead><tr><th>Name</th><th>URL</th><th>Launched by gateway</th><th>Token</th></tr></thead>
-  <tbody>
-  {% for key, u in info.upstreams.items() %}
-    <tr>
-      <td>{{ key }}</td><td><code>{{ u.base_url }}</code></td><td>{{ "yes" if u.launch else "no" }}</td>
-      <td>{% if u.token_env %}<code>{{ u.token_env }}</code> {{ "set" if u.token_set else "not set" }}{% else %}none{% endif %}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% else %}
-<p>No upstreams configured.</p>
-{% endif %}
-<p class="note">Live state (running, loaded, resident large model) comes with the Overview work in issue #14.</p>
+<div id="live" hx-get="/ui/partials/status" hx-trigger="load, every 5s" hx-swap="innerHTML">
+  <p class="note">Checking upstreams...</p>
+</div>
 {% endblock %}

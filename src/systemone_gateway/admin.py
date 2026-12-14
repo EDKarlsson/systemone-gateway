@@ -199,6 +199,14 @@ def install(app: FastAPI, cfg: Config, api_key: str | None) -> None:
         resp.delete_cookie(SESSION_COOKIE, path="/")
         return resp
 
+    from .status import StatusReader
+    app.state.status = StatusReader(cfg, app.state.registry, app.state.upstreams, app.state.gate)
+
+    @api.get("/status")
+    async def status():
+        """Live state: upstream health and processes, what each upstream has loaded, models, residency."""
+        return await app.state.status.read()
+
     @api.get("/info")
     async def info():
         """Gateway settings as the dashboard needs them. Secrets are never included."""

@@ -69,13 +69,10 @@ def test_assets_are_package_data():
         assert (root / name).is_file(), name
 
 
-async def test_overview_shows_settings_without_secrets(monkeypatch):
-    monkeypatch.setenv("UP_TOKEN", "tok-overview-secret")
-    app = make(upstreams={"up": {"base_url": "http://127.0.0.1:1", "token_env": "UP_TOKEN"}})
-    async with client(app) as c:
+async def test_overview_page_polls_live_status():
+    async with client(make()) as c:
         html = (await c.get("/ui")).text
-        assert "UP_TOKEN" in html and "tok-overview-secret" not in html
-        assert "http://127.0.0.1:1" in html
+        assert 'hx-get="/ui/partials/status"' in html and "every 5s" in html
 
 
 async def test_models_page_lists_models():

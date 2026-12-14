@@ -31,3 +31,16 @@ input, button { font: inherit; padding: 0.4rem 0.6rem; border: 1px solid var(--l
                 background: var(--panel); color: var(--fg); }
 button { cursor: pointer; }
 button.link { border: none; background: none; color: var(--accent); padding: 0; }
+.small { font-size: 0.85rem; color: var(--muted); }
+.warn { color: #b3261e; }
+.badge { display: inline-block; padding: 0.05rem 0.45rem; border-radius: 999px; font-size: 0.8rem;
+         border: 1px solid var(--line); color: var(--muted); }
+.badge.up, .badge.ready { color: #1a7f37; border-color: #1a7f37; }
+.badge.starting { color: #9a6700; border-color: #9a6700; }
+.badge.down, .badge.exited, .badge.error { color: #b3261e; border-color: #b3261e; }
+@media (prefers-color-scheme: dark) {
+  .warn, .badge.down, .badge.exited, .badge.error { color: #ff8a80; border-color: #ff8a80; }
+  .badge.up, .badge.ready { color: #6fdd8b; border-color: #6fdd8b; }
+  .badge.starting { color: #e3b341; border-color: #e3b341; }
+}
+main a { color: var(--accent); }

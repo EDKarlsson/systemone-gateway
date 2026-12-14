@@ -231,8 +231,16 @@ Every response from these routes carries `X-Frame-Options: DENY`, a CSP with `fr
 | `GET /admin/api/csrf` | Sets the `sog_csrf` cookie and returns the token |
 | `POST /admin/api/login`, `POST /admin/api/logout` | Session cookie when an API key is set |
 | `GET /admin/api/info` | Version, auth mode, server settings, upstreams (no secrets) |
+| `GET /admin/api/status` | Live state: per upstream health, process, and the models it reports loaded; per model the gateway's state and last error; the resident large model. Read only, probes at most every 2 s |
+| `GET /ui/partials/status` | The Overview's live tables, polled by htmx every 5 s |
 | `GET /ui`, `/ui/models`, `/ui/logs`, `/ui/hf`, `/ui/config` | Dashboard pages (Jinja2 + htmx); a sign-in form instead when a key is set and the browser has no session |
 | `GET /ui/static/*` | htmx and the stylesheet, shipped in the package (`src/systemone_gateway/dashboard/static`); nothing is loaded from other hosts |
+
+An upstream's optional `kind` (`llama-router`, `unsloth`, `omlx`) tells the status reader how to ask it what is
+loaded: llama-server router `GET /models` (`status.value`), Unsloth Studio `GET /api/settings/systemone`
+(`loaded_model`, `loading_model`), oMLX `GET /v1/models/status` (`loaded`, `is_loading`). Without `kind` only health
+is shown. `ui_url` (default from `kind`) adds a link to the server's own UI. Reading status never launches,
+loads or unloads anything.
 
 Pages carry the CSRF token in `hx-headers`, and htmx is configured for the CSP (`allowEval: false`,
 `includeIndicatorStyles: false`, `selfRequestsOnly: true`), so there is no inline script or style.
