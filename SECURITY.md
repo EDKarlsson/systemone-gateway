@@ -72,6 +72,8 @@ covers every route under those paths; the first four rules below are enforced an
 - **Off on non-loopback binds** unless `SYSTEMONE_GATEWAY_API_KEY` is set; when it is set, admin calls need the key
   or a session from logging in with it.
 - **No secrets in responses:** the admin API may report which `token_env` variables are set, never their values.
+- **Request bodies stay out by default:** the recent-requests buffer (#17) keeps time, model, status, latency, id
+  and error only. `server.keep_request_bodies: true` adds bodies, in memory only, readable through the admin API.
 - **Confined file access:** log reads (#16) only open files listed in `log_dir` (regular files named `*.log` or
   `*.log.N`, no symlinks, opened with `O_NOFOLLOW`); any other name is a 404. Cache deletes (planned with #18)
   will stay inside the scanned cache roots.

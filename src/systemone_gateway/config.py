@@ -69,6 +69,9 @@ class ServerConfig(BaseModel):
     # with SYSTEMONE_GATEWAY_API_KEY set. false: always off. See SPEC 3.4.
     dashboard: bool | None = None
     allowed_hosts: list[str] = Field(default_factory=list)   # extra Host names the dashboard answers to
+    # Keep each /v1/systemone request body with its entry in the in-memory recent-requests buffer (dashboard).
+    # Off by default: bodies may hold user data.
+    keep_request_bodies: bool = False
 
 
 class Config(BaseModel):

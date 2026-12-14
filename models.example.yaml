@@ -5,6 +5,7 @@ server:
   host: 127.0.0.1
   port: 8700
   default_model: kev-4b
+  # keep_request_bodies: true          # show request bodies in the dashboard's recent requests (memory only)
 
 upstreams:
   # Unsloth Studio: serves the original safetensors and loads a model on its first request.

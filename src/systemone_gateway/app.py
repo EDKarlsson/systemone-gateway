@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from . import admin, backends, logs
 from .config import Config
 from .logs import log
+from .recent import RecentRequests
 from .residency import LargeModelGate
 from .schema import BadBackendResponse, SystemOneRequest, check_response
 
@@ -48,6 +49,7 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
 
     app = FastAPI(title="systemone-gateway", lifespan=lifespan)
     app.state.registry, app.state.upstreams, app.state.gate = registry, upstreams, gate
+    app.state.recent = recent = RecentRequests(keep_bodies=cfg.server.keep_request_bodies)
     admin.install(app, cfg, api_key)       # registered first, so the request logger below wraps it
 
     @app.middleware("http")
@@ -67,6 +69,8 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
             error = getattr(request.state, "error", None)
             line = (f"{request.method} {request.url.path} {resp.status_code} {ms:.0f}ms"
                     + (f" model={model}" if model else "") + f" id={rid[:12]}" + (f" error={error}" if error else ""))
+            if request.url.path == "/v1/systemone" and request.method == "POST":
+                recent.record(model, resp.status_code, ms, rid, error, getattr(request.state, "body", None))
             if resp.status_code >= 400:
                 log.warning(line)
             elif request.method == "GET" and request.url.path.startswith(QUIET_PREFIXES):
@@ -100,6 +104,8 @@ def create_app(cfg: Config, api_key: str | None = None) -> FastAPI:
     async def systemone(req: SystemOneRequest, request: Request):
         name = req.model or cfg.server.default_model
         request.state.model = name
+        if cfg.server.keep_request_bodies:
+            request.state.body = req.model_dump(mode="json", exclude_none=True)
         if name is None:
             raise fail(request, 422, "no `model` given and no default_model configured")
         b = registry.get(name)

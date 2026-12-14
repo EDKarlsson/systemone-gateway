@@ -1,0 +1,39 @@
+{# Recent /v1/systemone requests, polled every 5 s by overview.html. In memory only: the last {{ size }}. #}
+<h2>Requests</h2>
+{% if not total %}
+<p class="note">No requests since the gateway started.</p>
+{% else %}
+<p class="small">Per model over the last {{ total }} requests kept in memory (up to {{ size }}, cleared on restart).
+  Latency is measured at the gateway and includes failed requests.</p>
+<table>
+  <thead><tr><th>Model</th><th>Requests</th><th>p50</th><th>p95</th><th>Errors</th><th>Last</th></tr></thead>
+  <tbody>
+  {% for name, m in summary.items() %}
+    <tr>
+      <td><a href="/ui/models#model-{{ name | urlencode }}">{{ name }}</a></td>
+      <td>{{ m.count }}</td>
+      <td>{{ "%.0f" | format(m.p50_ms) }} ms</td>
+      <td>{{ "%.0f" | format(m.p95_ms) }} ms</td>
+      <td>{% if m.errors %}<span class="warn">{{ m.errors }} ({{ "%.0f" | format(m.error_rate * 100) }}%)</span>{% else %}0{% endif %}</td>
+      <td class="small">{{ (now - m.last) | int }} s ago</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<h3>Latest {{ rows | length }}</h3>
+<table>
+  <thead><tr><th>When</th><th>Model</th><th>Status</th><th>Latency</th><th>Request id</th><th>Error</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td class="small">{{ (now - r.time) | int }} s ago</td>
+      <td>{{ r.model or "-" }}</td>
+      <td><span class="badge {{ 'up' if r.status < 400 else 'down' }}">{{ r.status }}</span></td>
+      <td>{{ "%.0f" | format(r.ms) }} ms</td>
+      <td><a class="small" href="/ui/logs?name=gateway.log&amp;tail=5000&amp;q={{ r.id[:12] | urlencode }}"><code>{{ r.id[:12] }}</code></a></td>
+      <td class="small">{{ r.error or "" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}

@@ -84,6 +84,15 @@ def mount(app: FastAPI, cfg: Config, guard) -> None:
         return templates.TemplateResponse(request, "log_lines.html", {
             "lines": lines, "follow": follow == "on", "total": len(raw), "name": name})
 
+    @app.get("/ui/partials/requests", response_class=HTMLResponse, include_in_schema=False)
+    async def ui_requests(request: Request):
+        """The Overview's recent requests and per-model latency, polled by htmx."""
+        if not guard.authenticated(request):
+            return HTMLResponse("Sign in again to see recent requests.", 401)
+        r = app.state.recent
+        return templates.TemplateResponse(request, "requests.html", {
+            "summary": r.summary(), "rows": r.list(limit=20), "size": r.size, "total": len(r), "now": time.time()})
+
     @app.get("/ui/partials/status", response_class=HTMLResponse, include_in_schema=False)
     async def ui_status(request: Request):
         """The live part of the Overview, polled by htmx. No session (key set): 401, nothing rendered."""
