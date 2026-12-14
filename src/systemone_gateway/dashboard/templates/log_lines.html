@@ -1,0 +1,12 @@
+{# Swapped in place of itself. While Follow is on it polls again every 2 s; otherwise only on filter changes. #}
+<div id="lines" hx-get="/ui/partials/logs" hx-include="#logform" hx-swap="outerHTML"
+     hx-trigger="change from:#logform{% if follow %}, every 2s{% endif %}">
+  <p class="small">{{ lines | length }} of the last {{ total }} lines of {{ name }}{% if follow %}, following{% endif %}</p>
+  <div class="loglines">
+  {% for l in lines %}
+    <div class="ll {{ (l.level or '') | lower }}">{% if l.model %}{{ l.text.split(' model=' ~ l.model)[0] }} model=<a href="/ui/models#model-{{ l.model | urlencode }}">{{ l.model }}</a>{{ l.text.split(' model=' ~ l.model, 1)[1] }}{% else %}{{ l.text }}{% endif %}</div>
+  {% else %}
+    <p class="note">No lines match.</p>
+  {% endfor %}
+  </div>
+</div>

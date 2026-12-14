@@ -3,14 +3,16 @@
 Everything is served by the gateway itself; pages load nothing from other hosts. The guard in admin.py runs before
 every route here. Pages carry the CSRF token in `hx-headers`, so htmx requests pass the guard without page script.
 """
+import asyncio
 import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from .. import logview
 from ..config import Config
 
 HERE = Path(__file__).parent
@@ -43,13 +45,44 @@ def mount(app: FastAPI, cfg: Config, guard) -> None:
 
     def page(path: str, title: str, template: str):
         async def handler(request: Request):
-            extra = {"info": gateway_info(cfg, guard), "models": cfg.models} if guard.authenticated(request) else {}
+            extra = {}
+            if guard.authenticated(request):
+                extra = {"info": gateway_info(cfg, guard), "models": cfg.models}
+                if template == "logs.html":
+                    extra.update(_logs_context(request))
             return render(request, template, title, **extra)
         handler.__name__ = "ui_" + (path.rsplit("/", 1)[-1] or "overview")
         app.add_api_route(path, handler, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
 
     for path, title, template in PAGES:
         page(path, title, template)
+
+    def _logs_context(request: Request) -> dict:
+        files = logview.list_logs(cfg.server.log_dir)
+        names = [f["name"] for f in files]
+        q = request.query_params
+        name = q.get("name") if q.get("name") in names else ("gateway.log" if "gateway.log" in names
+                                                              else (names[0] if names else None))
+        return {"log_dir": cfg.server.log_dir, "files": files, "selected": name, "levels": logview.LEVELS,
+                "f": {"tail": q.get("tail", "200"), "level": q.get("level", ""), "model": q.get("model", ""),
+                      "status": q.get("status", ""), "q": q.get("q", ""), "follow": q.get("follow") == "on"}}
+
+    @app.get("/ui/partials/logs", response_class=HTMLResponse, include_in_schema=False)
+    async def ui_logs(request: Request, name: str = "", tail: int = 200, level: str = "", model: str = "",
+                      status: str = "", q: str = "", follow: str = ""):
+        """The log lines, re-rendered with their own polling trigger: every 2 s while Follow is ticked."""
+        if not guard.authenticated(request):
+            return HTMLResponse("Sign in again to read logs.", 401)
+        if not logview.valid_level(level):
+            return PlainTextResponse("Unknown level.", 422)
+        try:                                        # file reads run in a worker thread, off the event loop
+            raw = await asyncio.to_thread(logview.tail, cfg.server.log_dir, name, max(0, min(tail, logview.MAX_TAIL)))
+        except logview.LogNotFound:
+            return PlainTextResponse("No such log file.", 404)    # never echo the request's name as HTML
+        lines = [x for x in map(logview.parse, raw)
+                 if logview.matches(x, level or None, model or None, status or None, q or None)]
+        return templates.TemplateResponse(request, "log_lines.html", {
+            "lines": lines, "follow": follow == "on", "total": len(raw), "name": name})
 
     @app.get("/ui/partials/status", response_class=HTMLResponse, include_in_schema=False)
     async def ui_status(request: Request):

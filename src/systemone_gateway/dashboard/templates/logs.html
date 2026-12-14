@@ -1,4 +1,36 @@
 {% extends "base.html" %}
 {% block content %}
-<p>Gateway and upstream logs with live follow. Not built yet; tracked in issue #16 (docs/ROADMAP.md).</p>
+{% if not log_dir %}
+<p>File logging is off (<code>--log-dir ""</code> or <code>server.log_dir: null</code>), so there are no logs to
+show. The gateway still logs to its terminal.</p>
+{% elif not files %}
+<p>No log files in <code>{{ log_dir }}</code> yet.</p>
+{% else %}
+<div class="logs">
+  <nav class="files" aria-label="Log files">
+    {% for f in files %}
+    <a href="/ui/logs?name={{ f.name | urlencode }}"{% if f.name == selected %} aria-current="page"{% endif %}>{{ f.name }}
+      <span class="small">{{ (f.size / 1024) | round(1) }} KB</span></a>
+    {% endfor %}
+  </nav>
+  <section>
+    <form id="logform" class="filters" hx-get="/ui/partials/logs" hx-target="#lines" hx-swap="outerHTML">
+      <input type="hidden" name="name" value="{{ selected }}">
+      <label>Lines <select name="tail">{% for n in ["200", "1000", "5000"] %}
+        <option{% if f.tail == n %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+      <label>Level <select name="level"><option value="">any</option>{% for l in levels %}
+        <option{% if f.level == l %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+      <label>Model <select name="model"><option value="">any</option>{% for m in models %}
+        <option{% if f.model == m %} selected{% endif %}>{{ m }}</option>{% endfor %}</select></label>
+      <label>Status <select name="status"><option value="">any</option>{% for st in ["2xx", "4xx", "5xx"] %}
+        <option{% if f.status == st %} selected{% endif %}>{{ st }}</option>{% endfor %}</select></label>
+      <label>Text <input type="search" name="q" value="{{ f.q }}" placeholder="contains"></label>
+      <label><input type="checkbox" name="follow"{% if f.follow %} checked{% endif %}> Follow</label>
+      <button type="submit">Apply</button>
+    </form>
+    <div id="lines" hx-get="/ui/partials/logs" hx-include="#logform" hx-trigger="load, change from:#logform"
+         hx-swap="outerHTML"><p class="note">Loading...</p></div>
+  </section>
+</div>
+{% endif %}
 {% endblock %}

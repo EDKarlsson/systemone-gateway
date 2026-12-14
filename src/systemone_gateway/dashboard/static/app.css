@@ -44,3 +44,16 @@ button.link { border: none; background: none; color: var(--accent); padding: 0; 
   .badge.starting { color: #e3b341; border-color: #e3b341; }
 }
 main a { color: var(--accent); }
+.logs { display: grid; grid-template-columns: 14rem 1fr; gap: 1.5rem; align-items: start; }
+.files { display: flex; flex-direction: column; gap: 0.25rem; }
+.files a { color: var(--fg); text-decoration: none; padding: 0.2rem 0.4rem; border-radius: 4px; }
+.files a[aria-current="page"] { background: var(--panel); border: 1px solid var(--line); }
+.filters { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-bottom: 0.75rem; }
+.filters label { display: flex; gap: 0.35rem; align-items: center; font-size: 0.9rem; color: var(--muted); }
+select { font: inherit; padding: 0.3rem; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); }
+.loglines { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.82rem; background: var(--panel);
+            border: 1px solid var(--line); padding: 0.5rem; overflow-x: auto; max-height: 70vh; overflow-y: auto; }
+.ll { white-space: pre-wrap; word-break: break-all; padding: 0.05rem 0; }
+.ll.warning { color: #9a6700; }
+.ll.error, .ll.critical { color: #b3261e; }
+@media (prefers-color-scheme: dark) { .ll.warning { color: #e3b341; } .ll.error, .ll.critical { color: #ff8a80; } }
