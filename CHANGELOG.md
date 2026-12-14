@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An upstream's 409 (Unsloth Studio `gpu_busy`) is documented in SPEC 3.2: the gateway answers 503 with the
+  upstream's message and a hint to free what that server holds (#34).
 - Load, unload, start and stop from the dashboard (#15): buttons on the Overview and Models pages (stop asks for
   confirmation), and `POST /admin/api/models/{name}/load|unload` and `POST /admin/api/upstreams/{key}/start|stop`.
   Load applies the one-large-model rule as a request would; unload uses `unload_path` or stops an upstream the

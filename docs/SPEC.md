@@ -163,7 +163,10 @@ a model load) arrives as 200 with an OpenAI error body `{"error": {"message", "t
 `type` as the status it stands for (`invalid_request_error` 400, `not_found_error` 404, `server_error` 500) and
 handles it like the same status. Source: oMLX 0.8.5 `server.py` (`_json_response_or_keepalive`,
 `_with_json_keepalive`), read 2026-12-13. A connection failure marks the upstream down, returns 503, and
-the next request re-checks or relaunches it.
+the next request re-checks or relaunches it. An upstream 409 (Unsloth Studio's `gpu_busy`: a chat, image or
+video model is resident, so it will not serve a decision model) also returns 503, with the upstream's message and
+a hint to free what it holds; the upstream is not marked down. Any other upstream status returns 503 with the
+upstream's status and body.
 
 ### 3.3 Process policy
 
