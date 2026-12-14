@@ -117,3 +117,22 @@ async def test_partial_renders_and_needs_a_session(fake_port, monkeypatch):
         r = await c.get("/ui/partials/status")
         assert r.status_code == 401 and "clef-omlx" not in r.text
         assert (await c.get("/admin/api/status")).status_code == 401
+
+
+async def test_queued_readers_reuse_a_slow_probe_round(monkeypatch):
+    """A round slower than MIN_PROBE_INTERVAL_S is shared by readers waiting on it, not repeated (Codex, PR 30)."""
+    import asyncio
+    monkeypatch.setattr(status_mod, "MIN_PROBE_INTERVAL_S", 0.2)
+    app = app_for({"slow": {"base_url": "http://127.0.0.1:1"}},
+                  {"m": {"backend": "systemone_http", "upstream": "slow"}})
+    reader = app.state.status
+    calls = 0
+
+    async def slow_upstream(up):
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0.3)                           # longer than the cache lifetime
+        return {"state": "down"}
+    monkeypatch.setattr(reader, "_upstream", slow_upstream)
+    a, b = await asyncio.gather(reader.read(), reader.read())
+    assert calls == 1 and a is b

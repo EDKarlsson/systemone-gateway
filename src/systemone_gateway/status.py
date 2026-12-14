@@ -131,5 +131,7 @@ class StatusReader:
             }
             if any(m.large for m in self.cfg.models.values()):
                 out["large_model"] = self.gate.info()
-            self._cache = (now, out)
+            # stamped when the probes finish: a slow round (health checks wait up to 5 s) is still fresh for the
+            # readers queued on the lock, so they reuse it instead of probing again
+            self._cache = (time.monotonic(), out)
             return out
