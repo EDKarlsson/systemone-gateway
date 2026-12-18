@@ -37,24 +37,23 @@ upstreams:
     # Lets the dashboard's Load button load a GGUF before its first request (POST /models/load).
     load_path: /models/load
 
-  # KnowLine-31B: not a native llama.cpp decision model, so PelaAI's front end sits on a llama-server.
-  # serve_knowline_gguf.sh starts llama-server on the GGUF and the front end (knowline_server.py) on top; set `cwd` to
-  # the folder that holds both.
+  # KnowLine-31B-Gen2 with PelaAI's own front end (knowline_server.py, in the model repo) on its transformers
+  # backend, on Metal. The repo's serve_knowline.sh is for CUDA: it puts the same front end on SGLang. bf16 weights,
+  # 62 GB in memory and more on long requests (88 GB after a 10,000-token state). Text only: an image gets a 422.
+  # Leave `accelerate` out: with it, transformers loads through a device map, and on a 128 GB Mac that load pushed
+  # swap up by 56 GB. Without it the same load used no swap.
+  # `python -m` with `cwd` on the snapshot, not a path to the script: HF snapshot files are symlinks into blobs/, and
+  # Python would look for knowline_layout.py there.
   knowline:
     base_url: http://127.0.0.1:8080
+    health_path: /health                # answers only once the weights are loaded
+    request_timeout_s: 900              # one full pass per question, no prefix cache: slow on long states
     launch:
-      command: ["bash", "serve_knowline_gguf.sh",
-                "~/.lmstudio/models/mradermacher/KnowLine-31B-Gen1-GGUF/KnowLine-31B-Gen1.Q4_K_S.gguf", "8080"]
-      cwd: ~/src/knowline-frontend
-      startup_timeout_s: 900
-
-  # Same front end on the Q8_0 GGUF (HF cache), on its own port so both quants can be configured.
-  knowline-q8:
-    base_url: http://127.0.0.1:8082
-    launch:
-      command: ["bash", "serve_knowline_gguf.sh",
-                "~/.cache/huggingface/hub/models--mradermacher--KnowLine-31B-Gen1-GGUF/snapshots/c177e3b5b5c1c5f84ff41dab92dc844572100c69/KnowLine-31B-Gen1.Q8_0.gguf", "8082"]
-      cwd: ~/src/knowline-frontend
+      command: ["uv", "run", "--no-project", "--python", "3.12", "--with", "transformers==5.12.1", "--with", "torch==2.16.0",
+                "--with", "requests", "--with", "jinja2",
+                "python", "-m", "knowline_server", "--model", ".", "--backend", "hf", "--device", "mps",
+                "--served-model-name", "knowline-31b", "--temperatures", "temperatures.json", "--port", "8080"]
+      cwd: ~/.cache/huggingface/hub/models--PelaAI--KnowLine-31B-Gen2/snapshots/fd99a9ed2255d8a67dd47a44cc429e638f611593
       startup_timeout_s: 900
 
   # GLiDE 27B on MLX with NetProjects' server (glide-mlx README, "Use"). GET /health is 503 until loaded.
@@ -143,19 +142,12 @@ models:
     description: Kev-9B Q8_0 GGUF (ggml-org/Kev-9B-GGUF, 9.5 GB) via llama-server
     license: apache-2.0
 
+  # Needs the weights in the HF cache first: hf download PelaAI/KnowLine-31B-Gen2 (63 GB)
   knowline-31b:
     backend: systemone_http
     large: true                        # one large model resident at a time (SPEC 3.3)
     upstream: knowline
-    description: KnowLine-31B-Gen1 Q4_K_S GGUF behind PelaAI's front end
-    license: apache-2.0
-
-  knowline-31b-q8:
-    backend: systemone_http
-    large: true                        # one large model resident at a time (SPEC 3.3)
-    upstream: knowline-q8
-    upstream_model: knowline-31b
-    description: KnowLine-31B-Gen1 Q8_0 GGUF behind PelaAI's front end
+    description: KnowLine-31B-Gen2 bf16 (PelaAI/KnowLine-31B-Gen2) via its own front end on transformers (Metal)
     license: apache-2.0
 
   glide-27b:
