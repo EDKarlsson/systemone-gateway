@@ -40,6 +40,8 @@ async def reload(app) -> dict:
     if path is None:
         raise ReloadError(409, "this gateway was not started from a config file, so there is nothing to reload")
     async with app.state.reload_lock:          # one reload at a time
+        if getattr(app.state, "shutting_down", False):
+            raise ReloadError(503, "the gateway is shutting down")
         try:
             new: Config = await asyncio.to_thread(load, path)
             backends.check(new)
@@ -53,6 +55,7 @@ async def reload(app) -> dict:
 async def _apply(app, new: Config) -> dict:
     cfg: Config = app.state.cfg
     registry, upstreams, gate = app.state.registry, app.state.upstreams, app.state.gate
+    # log_dir is read once at start: new upstreams log where the running ones do (None: file logging off)
     new_reg, new_ups = backends.build_all(new, registry, upstreams, log_dir=cfg.server.log_dir)
 
     added = sorted(set(new_reg) - set(registry))
@@ -77,6 +80,12 @@ async def _apply(app, new: Config) -> dict:
         r = gate.resident
         if r is not None and (new_reg.get(r) is not registry.get(r) or not new.models[r].large):
             freed = await gate._free(r, None, "config reload")  # old registry still in place: frees it where it runs now
+            if freed["how"] == "failed":
+                # it is still loaded; swapping now would lose track of it and let the next large model load beside it
+                await _discard(new_ups, upstreams)
+                detail = f"could not unload the resident large model {r} ({freed['error']}); running config unchanged"
+                log.warning("config reload refused: %s", detail)
+                raise ReloadError(502, detail)
             gate.resident = None
             log.info("config reload: large model %s was removed or changed; freed it (%s)", r, freed["how"])
         for u in retired.values():
@@ -94,6 +103,7 @@ async def _apply(app, new: Config) -> dict:
         try:
             await gate._drain(u)               # running requests on it finish first
             await u.close()                    # stops its process group if the gateway launched it
+            gate.forget(u)                     # the gate keeps no reference to it
         finally:
             if u in done:
                 done[u].set()
@@ -122,3 +132,10 @@ async def _apply(app, new: Config) -> dict:
              f"; restart needed for server.{', server.'.join(restart)}" if restart else "")
     return out
 
+
+
+async def _discard(new_ups: dict, running: dict) -> None:
+    """Close the HTTP clients of upstreams built for a reload that was then refused (none has a process yet)."""
+    for u in new_ups.values():
+        if all(u is not o for o in running.values()):
+            await u.client.aclose()

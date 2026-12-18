@@ -17,14 +17,17 @@ def check(cfg: Config) -> None:
             raise ValueError(f"model {name!r}: systemone_http needs `upstream` or `base_url`")
 
 
+_FROM_CFG = object()
+
+
 def build_all(cfg: Config, old_backends: dict[str, Backend] | None = None,
               old_upstreams: dict[str, Upstream] | None = None,
-              log_dir: str | None = None) -> tuple[dict[str, Backend], dict[str, Upstream]]:
-    """Backends and upstreams for `cfg`. On a reload, pass the running ones: an upstream whose key and settings
+              log_dir: str | None | object = _FROM_CFG) -> tuple[dict[str, Backend], dict[str, Upstream]]:
+    """Backends and upstreams for `cfg`. `log_dir` overrides cfg.server.log_dir. On a reload, pass the running ones: an upstream whose key and settings
     are unchanged is reused (its process and client stay), and so is a backend whose settings and upstream are."""
     check(cfg)
     old_backends, old_upstreams = old_backends or {}, old_upstreams or {}
-    log_dir = cfg.server.log_dir if log_dir is None else log_dir
+    log_dir = cfg.server.log_dir if log_dir is _FROM_CFG else log_dir    # an explicit None means "no file logs"
     upstreams: dict[str, Upstream] = {}
     backends: dict[str, Backend] = {}
     for name, m in cfg.models.items():

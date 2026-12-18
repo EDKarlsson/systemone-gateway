@@ -292,13 +292,16 @@ handler itself; the outcome of a SIGHUP reload is in `gateway.log`.
    A new upstream at the same `base_url` waits until the retired one is stopped before its first health check,
    so it never adopts a process that is about to stop. A large-model request that was waiting for the lock when
    its model was replaced or removed gets 503 instead of starting the old backend.
+   If the resident large model cannot be unloaded (the upstream refuses or cannot be reached), the reload is
+   refused with 502 and nothing changes, so the gateway never loses track of a model that is still in memory.
 5. New or changed models with `start: eager` are started.
 
 A reload applies `models`, `upstreams`, `server.default_model` and `server.keep_request_bodies`. The other server
 settings (`host`, `port`, `log_dir`, `dashboard`, `allowed_hosts`) are read once at start; the response lists under
 `restart_needed` those whose value in the file differs from the running one (a command-line override also shows up
-there). The response names the models added, removed and changed, the upstreams added, removed, changed and
-stopped, and `freed` when the resident large model had to be freed.
+there; new upstreams keep logging where the running ones do). A reload that arrives while the gateway shuts down
+gets 503, and shutdown waits for one already running. The response names the models added, removed and changed,
+the upstreams added, removed, changed and stopped, and `freed` when the resident large model had to be freed.
 
 Neither llama-server router mode nor LocalRouter covers this: router mode loads and unloads the GGUFs it knows
 without a restart, but the gateway's routing table, upstreams and launch commands live in `models.yaml`, which only

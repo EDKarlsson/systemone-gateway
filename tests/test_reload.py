@@ -269,3 +269,68 @@ async def test_replacement_at_same_address_waits_for_the_old_process_to_stop(tmp
             assert (await slow).status_code == 200 and (await reload).status_code == 200
             assert old_proc.returncode is not None
             assert new.proc is not None and new.proc.pid != old_proc.pid and new.proc.returncode is None
+
+
+async def test_reload_refused_when_the_resident_large_model_cannot_be_unloaded(tmp_path):
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    ups = {"r": {"base_url": f"http://127.0.0.1:{port}", "unload_path": "/models/unload"}}
+    write(f, {"big": {"backend": "systemone_http", "upstream": "r", "large": True}}, ups)
+    p = await asyncio.create_subprocess_exec(sys.executable, FAKE, str(port))
+    try:
+        for _ in range(50):
+            try:
+                httpx.get(f"http://127.0.0.1:{port}/v1/models")
+                break
+            except httpx.HTTPError:
+                await asyncio.sleep(0.1)
+        app = app_from(f)
+        async with app.router.lifespan_context(app):
+            async with Client(app) as c:
+                assert (await ask(c, "big")).status_code == 200
+                before = app.state.registry["big"]
+                p.terminate()                         # the unload request will fail
+                await p.wait()
+                write(f, {"big": {"backend": "systemone_http", "upstream": "r", "large": True,
+                                  "upstream_model": "other"}}, ups)
+                r = await c.act("/admin/api/reload")
+                assert r.status_code == 502 and "running config unchanged" in r.json()["detail"]
+                assert app.state.registry["big"] is before and app.state.gate.resident == "big"
+    finally:
+        if p.returncode is None:
+            p.terminate()
+            await p.wait()
+
+
+async def test_new_upstream_keeps_running_log_dir_off(tmp_path):
+    """log_dir is read once at start: with file logging off, an upstream added by a reload logs nowhere even if
+    the file now names a log_dir (which is reported under restart_needed)."""
+    f = tmp_path / "models.yaml"
+    write(f, {"a": {"backend": "mock"}}, log_dir=None)    # null: file logging off
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            f.write_text(yaml.safe_dump({"server": {"log_dir": str(tmp_path / "logs")}, "models": {
+                "m": {"backend": "systemone_http", "base_url": "http://127.0.0.1:9"}}}))
+            r = await c.act("/admin/api/reload")
+            assert r.json()["restart_needed"] == ["log_dir"]
+            assert app.state.upstreams["model:m"].log_path is None
+
+
+async def test_retired_upstream_is_dropped_from_gate_and_reload_refused_after_shutdown(tmp_path):
+    from systemone_gateway.reload import ReloadError, reload
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    write(f, {"m": {"backend": "systemone_http", "upstream": "u"}}, {"u": launched(port)})
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            assert (await ask(c, "m")).status_code == 200
+            old = app.state.upstreams["u"]
+            assert old in app.state.gate._busy
+            write(f, {"a": {"backend": "mock"}})
+            assert (await c.act("/admin/api/reload")).status_code == 200
+            assert old not in app.state.gate._busy and old not in app.state.gate._idle
+    with pytest.raises(ReloadError) as e:
+        await reload(app)
+    assert e.value.status == 503

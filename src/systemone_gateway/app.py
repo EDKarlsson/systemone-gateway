@@ -48,9 +48,12 @@ def create_app(cfg: Config, api_key: str | None = None, config_path: str | None 
         yield
         if sighup:
             asyncio.get_running_loop().remove_signal_handler(signal.SIGHUP)
-        for b in registry.values():
+            await asyncio.gather(*app.state.sighup_tasks, return_exceptions=True)
+        async with app.state.reload_lock:   # waits for a reload still running; later ones are refused
+            app.state.shutting_down = True
+        for b in list(registry.values()):
             await b.stop()
-        for u in upstreams.values():
+        for u in list(upstreams.values()):
             await u.close()
 
     app = FastAPI(title="systemone-gateway", lifespan=lifespan)

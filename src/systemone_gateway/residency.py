@@ -63,6 +63,12 @@ class LargeModelGate:
         """Requests running on an Upstream object (or "model:<name>")."""
         return self._busy.get(key, 0)
 
+    def forget(self, key: object) -> None:
+        """Drop the bookkeeping for an upstream a reload retired, once it has drained (no requests left)."""
+        if not self._busy.get(key):
+            self._busy.pop(key, None)
+            self._idle.pop(key, None)
+
     async def _drain(self, key: object) -> None:
         if self._busy.get(key, 0):
             log.info("waiting for %d running request(s) on %s", self._busy[key], getattr(key, "key", key))
