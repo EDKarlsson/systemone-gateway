@@ -3,6 +3,7 @@ import glob
 import os
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel, Field, model_validator
@@ -122,6 +123,15 @@ class ServerConfig(BaseModel):
     keep_request_bodies: bool = False
 
 
+def _address(base_url: str) -> tuple[str, int | None]:
+    """Where a base_url's server listens, with every loopback spelling (localhost, 127.x, ::1) as one host."""
+    u = urlsplit(base_url)
+    host = (u.hostname or "").lower()
+    if host in ("localhost", "::1") or host.startswith("127."):
+        host = "loopback"
+    return host, u.port or {"http": 80, "https": 443}.get(u.scheme)
+
+
 class Config(BaseModel):
     server: ServerConfig = Field(default_factory=ServerConfig)
     upstreams: dict[str, UpstreamConfig] = Field(default_factory=dict)
@@ -131,13 +141,17 @@ class Config(BaseModel):
     def _one_launch_per_address(self):
         # Two upstreams at one address where either launches a process: the second would find the first one's
         # server healthy and send its requests there (two `wrap` runtimes on the default port, say).
-        seen: dict[str, str] = {}
-        launched = {k for k, u in self.upstreams.items() if u.launch is not None}
-        for key, u in self.upstreams.items():
-            addr = u.base_url.rstrip("/")
+        seen: dict[tuple[str, int | None], str] = {}
+        ups = dict(self.upstreams)
+        for name in self.models:            # a model's inline base_url (and launch) is an upstream too
+            if self.models[name].base_url:
+                ups[f"model:{name}"] = self.upstream_for(name)[1]
+        launched = {k for k, u in ups.items() if u.launch is not None}
+        for key, u in ups.items():
+            addr = _address(u.base_url)
             if (other := seen.get(addr)) and (key in launched or other in launched):
-                raise ValueError(f"upstreams {other!r} and {key!r} share {addr} and one of them launches a server; "
-                                 f"give each its own `port`")
+                raise ValueError(f"upstreams {other!r} and {key!r} share {u.base_url.rstrip('/')} and one of them "
+                                 f"launches a server; give each its own `port`")
             seen.setdefault(addr, key)
         return self
 
