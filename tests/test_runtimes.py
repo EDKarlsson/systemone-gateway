@@ -104,6 +104,10 @@ def test_local_model_folders_become_absolute(tmp_path, monkeypatch):
         u = up(runtime="glide", model=model, options={"checkout": "/src/glide-mlx"})
         cmd = u.launch.command
         assert cmd[cmd.index("--model") + 1] == str(tmp_path / "weights" / "glide")
+    u = up(runtime="kev", model="./weights/glide", options={"checkout": "/src/kev"})
+    assert u.launch.command[u.launch.command.index("--run") + 1] == str(tmp_path / "weights" / "glide")
+    u = up(runtime="kev", model="org/kev-4b", options={"checkout": "/src/kev"})
+    assert u.launch.command[u.launch.command.index("--run") + 1] == "org/kev-4b"
     u = up(runtime="glide", model="org/name", options={"checkout": "/src/glide-mlx"})
     assert u.launch.command[u.launch.command.index("--model") + 1] == "hf://org/name"
 

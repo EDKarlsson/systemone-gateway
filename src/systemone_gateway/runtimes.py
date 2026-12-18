@@ -96,9 +96,15 @@ def _glide(s: Settings) -> dict:
                        "cwd": str(s.options["checkout"]), "startup_timeout_s": 900}}
 
 
+def _kev_run(s: Settings) -> str:
+    # kev.serve takes a repo id itself (it downloads), or a local folder, made absolute since it runs in the checkout.
+    w = s.weights
+    return s.model if w.startswith("hf://") else w
+
+
 def _kev(s: Settings) -> dict:
-    return {"launch": {"command": ["uv", "run", "--extra", "serve", "python", "-m", "kev.serve", "--run", s.model,
-                                   "--port", str(s.port)],      # kev.serve takes the repo id itself
+    return {"launch": {"command": ["uv", "run", "--extra", "serve", "python", "-m", "kev.serve", "--run", _kev_run(s),
+                                   "--port", str(s.port)],
                        "cwd": str(s.options["checkout"]), "startup_timeout_s": 900}}
 
 
