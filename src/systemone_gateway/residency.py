@@ -189,6 +189,8 @@ class LargeModelGate:
 
     async def unload(self, name: str) -> dict:
         async with self._switch:
+            if name not in self.registry:          # a config reload removed it while this waited for the lock
+                raise ControlError(404, f"unknown model {name!r} (removed by a config reload)")
             res = await self._free(name, None)
             if res["how"] in FREED and self.resident == name:
                 self.resident = None
@@ -213,6 +215,8 @@ class LargeModelGate:
             raise ControlError(409, f"upstream {key} is not running under the gateway (the gateway did not start it, "
                                     "or it is already stopped), so there is nothing for it to stop")
         async with self._switch:
+            if self.upstreams.get(key) is not up:  # a config reload retired it while this waited; it stops it
+                raise ControlError(409, f"upstream {key} was changed or removed by a config reload; retry")
             await self._drain(up)
             await self._stop_upstream(up)
         return {"upstream": key, "how": "stopped"}

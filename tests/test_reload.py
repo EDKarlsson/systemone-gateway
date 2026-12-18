@@ -334,3 +334,18 @@ async def test_retired_upstream_is_dropped_from_gate_and_reload_refused_after_sh
     with pytest.raises(ReloadError) as e:
         await reload(app)
     assert e.value.status == 503
+
+
+async def test_admin_unload_queued_across_a_reload_that_removes_the_model_is_404(tmp_path):
+    f = tmp_path / "models.yaml"
+    write(f, {"big": {"backend": "mock", "large": True}, "a": {"backend": "mock"}})
+    app = app_from(f)
+    gate = app.state.gate
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            async with gate._switch:                  # stands in for a reload that holds the lock
+                queued = asyncio.create_task(c.act("/admin/api/models/big/unload"))
+                await asyncio.sleep(0.1)
+                del app.state.registry["big"]         # what the reload's swap does to a removed model
+            r = await queued
+            assert r.status_code == 404 and "config reload" in r.text
