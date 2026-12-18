@@ -28,6 +28,10 @@ class Upstream:
         self.ready = False
         self.last_health: tuple[float, bool] | None = None    # (unix time, answered 200), for the dashboard
         self.last_auth_error: int | None = None                # 401/403 from the health check: running, token wrong
+        self.retired = False                  # set when a config reload removes or replaces this upstream
+        # Set by a reload when retired upstreams at the same base_url are still draining: ensure() waits for it,
+        # so this one never adopts a process that is about to be stopped.
+        self.after_retired: list[asyncio.Event] = []
         self._lock = asyncio.Lock()
 
     async def _healthy(self) -> bool:
@@ -35,13 +39,17 @@ class Upstream:
             r = await self.client.get(f"{self.base_url}{self.cfg.health_path}", timeout=5)
             ok = r.status_code == 200
             self.last_auth_error = r.status_code if r.status_code in (401, 403) else None
-        except httpx.HTTPError:
+        except (httpx.HTTPError, RuntimeError):  # RuntimeError: a reload closed this client mid-probe
             ok, self.last_auth_error = False, None
         self.last_health = (time.time(), ok)
         return ok
 
     async def ensure(self) -> None:
+        for e in self.after_retired:
+            await e.wait()
         async with self._lock:
+            if self.retired:                   # a request that began before a reload must not relaunch it
+                raise BackendUnavailable("this upstream was removed or changed by a config reload; retry")
             if self.ready and (self.proc is None or self.proc.returncode is None):
                 return
             self.ready = False
@@ -124,12 +132,31 @@ class Upstream:
         try:
             os.killpg(p.pid, signal.SIGTERM)
             await asyncio.wait_for(p.wait(), 20)
+            # the server may be a child that outlives the launcher by a moment (llama-server does): wait for the
+            # whole group, so a replacement at the same address cannot adopt a process that is about to exit
+            await asyncio.wait_for(_group_gone(p.pid), 10)
         except (ProcessLookupError, asyncio.TimeoutError):
             try:
                 os.killpg(p.pid, signal.SIGKILL)
             except ProcessLookupError:
-                pass
+                return
+            try:
+                await asyncio.wait_for(_group_gone(p.pid), 5)
+            except asyncio.TimeoutError:
+                log.warning("upstream %s: process group %s still present after SIGKILL", self.key, p.pid)
 
     async def close(self) -> None:
         await self.stop()
         await self.client.aclose()
+
+
+async def _group_gone(pgid: int) -> None:
+    """Return once no process is left in process group `pgid`."""
+    while True:
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return
+        except PermissionError:            # a member we may not signal still exists
+            pass
+        await asyncio.sleep(0.05)

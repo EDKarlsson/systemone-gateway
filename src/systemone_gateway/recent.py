@@ -6,7 +6,7 @@ when `server.keep_request_bodies` is true, because they may hold user data.
 import math
 import time
 from collections import deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 SIZE = 500
 
@@ -39,6 +39,14 @@ class RecentRequests:
                body: dict | None = None) -> None:
         self._buf.append(Entry(time.time(), model, status, round(ms, 1), rid, error,
                                body if self.keep_bodies else None))
+
+    def set_keep_bodies(self, keep: bool) -> None:
+        """Turning capture off also drops the bodies already kept, so turning it on later cannot show them."""
+        self.keep_bodies = keep
+        if not keep:
+            for i, e in enumerate(self._buf):
+                if e.body is not None:
+                    self._buf[i] = replace(e, body=None)
 
     def __len__(self) -> int:
         return len(self._buf)

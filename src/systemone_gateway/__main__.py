@@ -35,7 +35,7 @@ def main() -> None:
     cfg.server.port = a.port or cfg.server.port
     if a.no_dashboard:
         cfg.server.dashboard = False
-    uvicorn.run(create_app(cfg), host=cfg.server.host, port=cfg.server.port)
+    uvicorn.run(create_app(cfg, config_path=a.config), host=cfg.server.host, port=cfg.server.port)
 
 
 if __name__ == "__main__":

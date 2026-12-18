@@ -126,8 +126,9 @@ class StatusReader:
             now = time.monotonic()
             if self._cache and now - self._cache[0] < MIN_PROBE_INTERVAL_S:
                 return self._cache[1]
-            keys = list(self.upstreams)
-            ups = await asyncio.gather(*(self._upstream(self.upstreams[k]) for k in keys))
+            items = list(self.upstreams.items())     # a snapshot: a reload may swap the dict during the probes
+            keys = [k for k, _ in items]
+            ups = await asyncio.gather(*(self._upstream(u) for _, u in items))
             out = {
                 "time": time.time(),
                 "upstreams": dict(zip(keys, ups)),

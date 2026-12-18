@@ -270,6 +270,8 @@ Every response from these routes carries `X-Frame-Options: DENY`, a CSP with `fr
 | `POST /admin/api/models/{name}/load`, `/unload` | Warm or free one model (3.3, dashboard actions). 200 with `how`; 404 unknown model; 409 cannot unload (server started by hand, no `unload_path`); 502 the upstream refused; 503 it could not be reached or started |
 | `POST /admin/api/upstreams/{key}/start`, `/stop` | Start an upstream that has a `launch` block, or stop one the gateway launched (waits for running requests); 409 otherwise |
 | `POST /ui/actions/{models,upstreams}/{target}/{action}` | The same actions for the dashboard's buttons: an HTML result and an `HX-Trigger: status-changed` header that refreshes the Overview |
+| `POST /admin/api/reload` | Load `models.yaml` again and apply it without a restart (3.5). 200 with what changed; 422 with the error when the file does not load or validate (nothing changes); 409 when the gateway was not started from a file |
+| `POST /ui/actions/reload` | The Config page's Reload button: the same, as an HTML result |
 | `GET /admin/api/requests` | The last 500 `/v1/systemone` requests, newest first (`model`, `limit` up to 500): time, model, status, latency at the gateway, request id, error; plus per model over the buffer: count, errors (status 400 or more), error rate, p50 and p95 latency (nearest rank, failed requests included). In memory only, cleared on restart. Request bodies are kept only with `server.keep_request_bodies: true` |
 | `GET /ui/partials/requests` | The Overview's request table and per-model latency, polled every 5 s |
 | `GET /admin/api/logs` | Log files in `server.log_dir` (current and rotated, `gateway.log` first); nothing else on disk |
@@ -293,6 +295,53 @@ are parsed from `gateway.log`; there is no separate request log.
 
 Pages carry the CSRF token in `hx-headers`, and htmx is configured for the CSP (`allowEval: false`,
 `includeIndicatorStyles: false`, `selfRequestsOnly: true`), so there is no inline script or style.
+
+### 3.5 Config reload
+
+`POST /admin/api/reload`, the Reload button on the Config page, or `SIGHUP` to the gateway process loads
+`models.yaml` again (the file given with `--config`) and applies it without a restart
+(`src/systemone_gateway/reload.py`). uvicorn handles only SIGINT and SIGTERM, so the gateway installs the SIGHUP
+handler itself; the outcome of a SIGHUP reload is in `gateway.log`.
+
+1. The file is loaded and validated as at start. If that fails, the running config is untouched and the error is
+   returned (422) or logged.
+2. The new registry is built. An upstream whose key and settings are unchanged is reused: its process, HTTP client
+   and readiness stay, so a launched server keeps its pid. A model whose settings and upstream are unchanged is
+   reused as is; one whose settings changed but whose upstream did not keeps its known state.
+3. Under the one-large-model lock (3.3): if the resident large model was removed, changed or is no longer large, it
+   is freed first, as an unload would. Then the new models and upstreams are swapped in. Requests that start after
+   this use the new config; a removed model answers 404.
+4. Upstreams that were removed, or whose settings changed, are retired: they never launch again (a request that
+   picked one up before the swap gets 503), each waits for its running requests to finish, and then it is closed.
+   One the gateway launched is stopped with its process group, and stopping waits until every process in that
+   group has exited, not only the launcher; one started by hand is left running.
+   A new upstream at the same address (scheme, host in any case, and port, with the default port filled in) as a retired one with a `launch` block waits until every such retired
+   upstream is stopped before its first health check, so it never adopts a process that is about to stop; a
+   retired upstream started by hand is never stopped, so its replacement does not wait. Retirement keeps running
+   if the reload is cancelled, and shutdown waits for it; an upstream that a later reload adds at that address
+   still waits for it. A large-model request that was waiting for the lock when
+   its model was replaced or removed gets 503 instead of starting the old backend.
+   If the resident large model cannot be unloaded, the reload is refused and nothing changes, so the gateway
+   never loses track of a model that is still in memory: 502 when the upstream refuses or cannot be reached, 409
+   when it has no `unload_path` and was started by hand (unload it in that server's UI, then reload).
+   A model that was small, is not known to be stopped (ready, loading, or in error), and becomes `large: true` is freed the same way before the swap,
+   so it cannot stay loaded beside the next large model. Requests already running for such a model (a first load included) finish first;
+   new requests for it wait while it is freed and then get 503
+   (retry on the new config), so none can load it again on the small-model path in between. A dashboard start of an upstream counts as a running
+   request, so retiring that upstream waits for the start to finish.
+5. New or changed models with `start: eager` are started.
+
+A reload applies `models`, `upstreams`, `server.default_model` and `server.keep_request_bodies`. The other server
+settings (`host`, `port`, `log_dir`, `dashboard`, `allowed_hosts`) are read once at start; the response lists under
+`restart_needed` those whose value in the file differs from the running one (a command-line override also shows up
+there; new upstreams keep logging where the running ones do). Turning `keep_request_bodies` off also drops the
+bodies already kept. The SIGHUP handler is installed before eager models start; a reload waits for that start. A reload that arrives while the gateway shuts down
+gets 503, and shutdown waits for one already running. The response names the models added, removed and changed,
+the upstreams added, removed, changed and stopped, and `freed` when the resident large model had to be freed.
+
+Neither llama-server router mode nor LocalRouter covers this: router mode loads and unloads the GGUFs it knows
+without a restart, but the gateway's routing table, upstreams and launch commands live in `models.yaml`, which only
+the gateway reads.
 
 ## 4. Target models
 

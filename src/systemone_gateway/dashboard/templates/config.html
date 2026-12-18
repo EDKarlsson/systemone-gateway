@@ -1,4 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<p>View, validate and edit models.yaml. Not built yet; tracked in issue #21 (docs/ROADMAP.md).</p>
+<p>Edit models.yaml in your editor, then reload it here; the gateway keeps running. Upstreams whose settings did not
+change keep their processes. A file that does not validate changes nothing. Viewing and editing the file here is
+tracked in issue #21 (docs/ROADMAP.md).</p>
+<button hx-post="/ui/actions/reload" hx-target="#action-result">Reload models.yaml</button>
+<div id="action-result" aria-live="polite"></div>
 {% endblock %}
