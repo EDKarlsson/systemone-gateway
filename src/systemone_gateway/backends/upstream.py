@@ -78,6 +78,12 @@ class Upstream:
 
     async def _launch(self) -> None:
         lc = self.cfg.launch
+        try:
+            command, cwd = lc.resolved_command(), lc.resolved_cwd()
+        except FileNotFoundError as e:         # weights not downloaded
+            raise BackendUnavailable(str(e)) from e
+        if cwd and not os.path.isdir(cwd):     # else the OS blames the command for the missing folder
+            raise BackendUnavailable(f"launch folder {lc.cwd} does not exist")
         out = None
         if self.log_path:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -87,7 +93,7 @@ class Upstream:
                  f", output to {self.log_path}" if self.log_path else "")
         try:
             self.proc = await asyncio.create_subprocess_exec(
-                *lc.resolved_command(), cwd=lc.resolved_cwd(), env={**os.environ, **lc.env},
+                *command, cwd=cwd, env={**os.environ, **lc.env},
                 stdout=out, stderr=asyncio.subprocess.STDOUT if out else None,
                 start_new_session=True)        # own process group, so stop() also ends its children
         except OSError as e:
