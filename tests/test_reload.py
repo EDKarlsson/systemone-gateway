@@ -105,6 +105,7 @@ async def test_unchanged_launched_upstream_keeps_its_pid(tmp_path):
             assert r.json()["upstreams"] == {"added": [], "removed": [], "changed": [], "stopped": []}
             assert app.state.upstreams["u"] is up and up.proc.pid == pid and up.proc.returncode is None
             assert app.state.registry["m"].status == "ready"
+            assert app.state.registry["m2"].status == "ready"     # its upstream is already up
             assert (await ask(c, "m2")).status_code == 200
             assert up.proc.pid == pid
 

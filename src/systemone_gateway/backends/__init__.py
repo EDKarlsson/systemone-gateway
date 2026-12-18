@@ -41,6 +41,8 @@ def build_all(cfg: Config, old_backends: dict[str, Backend] | None = None,
             b = old if same and old.cfg == m else SystemOneHTTPBackend(name, m, up)
             if same and b is not old:              # settings changed, server did not: keep what is known of it
                 b.status, b.last_error = old.status, old.last_error
+            elif b is not old and up is old_upstreams.get(key) and up.ready:
+                b.status = "ready"                 # new model on a running upstream: start() would only confirm it
         backends[name] = b
     return backends, upstreams
 
