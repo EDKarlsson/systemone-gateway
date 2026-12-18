@@ -92,6 +92,13 @@ def test_two_launched_upstreams_cannot_share_an_address():
     with pytest.raises(ValidationError, match="give each its own `port`"):
         Config.model_validate({"upstreams": {"a": wrap, "b": {"base_url": "http://127.0.0.1:8791/"}},
                                "models": models})
+    for url in ("http://localhost:8791", "http://127.0.0.2:8791/", "http://[::1]:8791"):
+        with pytest.raises(ValidationError, match="give each its own `port`"):
+            Config.model_validate({"upstreams": {"a": wrap, "b": {**wrap, "base_url": url}}, "models": models})
+    with pytest.raises(ValidationError, match="'a' and 'model:m'"):
+        Config.model_validate({"upstreams": {"a": wrap}, "models": {
+            **models, "m": {"backend": "systemone_http", "base_url": "http://localhost:8791",
+                            "launch": {"command": ["x"]}}}})
     Config.model_validate({"upstreams": {"a": wrap, "b": {**wrap, "port": 8792}}, "models": models})
     Config.model_validate({"upstreams": {"a": {"base_url": "http://127.0.0.1:9"},
                                          "b": {"base_url": "http://127.0.0.1:9"}}, "models": models})

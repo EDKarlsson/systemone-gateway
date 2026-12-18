@@ -169,8 +169,8 @@ upstreams:
   gateway launches and supervises the result like any other upstream. Settings in the file win over the runtime's;
   `options.args` adds arguments to its command. `launch: null` keeps the runtime's other settings but never starts a
   process (for a server managed elsewhere). The launch port comes from `port`, else from `base_url` (its scheme's
-  port, 80 or 443, when the URL names none), else the runtime's default. Two upstreams at one address where either
-  launches a server are refused, so give each launched runtime its own `port`.
+  port, 80 or 443, when the URL names none), else the runtime's default. Two upstreams at one address (localhost, 127.x and ::1 count as
+  one) where either launches a server are refused, so give each launched runtime its own `port`.
 - `model` is a local folder when it starts with `/`, `~` or `.`, or names a folder that exists; it is passed to the
   launch as an absolute path. Anything else is a Hugging Face repo id, found in the local cache at launch.
 - Built in: `unsloth`, `omlx`, `llama-router`, `knowline`, `glide`, `kev`, `wrap`. `systemone-gateway runtimes` lists
