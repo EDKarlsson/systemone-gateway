@@ -21,6 +21,7 @@ Linux without any model.
 | `src/systemone_gateway/app.py` | The FastAPI app: `/v1/systemone`, `/v1/models`, `/healthz`, optional API key |
 | `src/systemone_gateway/schema.py` | Request shapes and response checks, mirroring `kev/api.py` in jaredpalmer/kev |
 | `src/systemone_gateway/config.py` | Loads `models.yaml` (`upstreams`, `models`, `server`) |
+| `src/systemone_gateway/runtimes.py` | Runtimes: named recipes that fill in an upstream's settings; built-ins and plugin entry points (SPEC 3.1) |
 | `src/systemone_gateway/backends/` | `systemone_http` (proxy to an upstream), `upstream` (launch, health, stop), `mock` |
 | `src/systemone_gateway/admin.py` | Dashboard (`/ui`) and admin API (`/admin/api`) behind the local-only guard (SPEC 3.4) |
 | `src/systemone_gateway/dashboard/` | Dashboard pages: Jinja2 templates, vendored htmx and CSS (`static/VENDORED.md`) |
@@ -102,7 +103,7 @@ Leave style and formatting nits alone unless they hide a bug.
   CORS header, and any change that turns the dashboard on for a non-loopback bind without an API key.
 - Flag file access driven by request input that is not confined to its root (logs to `log_dir`, cache deletes to
   the scanned cache roots), including `..` and symlink escapes.
-- Flag new ways to run commands or import code: upstream `launch` commands and `wrap --module` must come only from
+- Flag new ways to run commands or import code: upstream `launch` commands, runtimes and `wrap --module` must come only from
   the local config or command line, never from a request body. No `shell=True`.
 
 ### Processes and resources

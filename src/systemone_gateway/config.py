@@ -1,10 +1,38 @@
 """Load models.yaml."""
+import glob
 import os
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from . import runtimes
+
+
+def local_path(value: str) -> str:
+    """A launch argument or folder as a local path: a leading `~` is expanded, and `hf://org/name[@revision][/file]`
+    becomes that repo's snapshot in the local Hugging Face cache (the revision `main` points to when none is given).
+    Never downloads: raises FileNotFoundError, with the command to run, when the repo or file is not there."""
+    if not value.startswith("hf://"):
+        return os.path.expanduser(value) if value.startswith("~") else value
+    org, _, rest = value[len("hf://"):].partition("/")
+    name, _, file = rest.partition("/")
+    name, _, rev = name.partition("@")
+    repo = f"{org}/{name}"
+    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
+        os.path.expanduser(os.environ.get("HF_HOME") or "~/.cache/huggingface"), "hub")
+    root = Path(hub) / f"models--{org}--{name}"
+    ref = root / "refs" / (rev or "main")
+    commit = ref.read_text().strip() if ref.is_file() else rev
+    hits = glob.glob(f"{glob.escape(str(root / 'snapshots'))}/{glob.escape(commit)}*") if commit else []
+    if len(hits) != 1:
+        raise FileNotFoundError(f"{repo}{'@' + rev if rev else ''} is not in the Hugging Face cache; run: "
+                                f"hf download {repo}{' --revision ' + rev if rev else ''}")
+    path = os.path.join(hits[0], file) if file else hits[0]
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"{repo} has no {file} in the Hugging Face cache; run: hf download {repo} {file}")
+    return path
 
 
 class LaunchConfig(BaseModel):
@@ -14,11 +42,11 @@ class LaunchConfig(BaseModel):
     startup_timeout_s: float = 600
 
     def resolved_cwd(self) -> str | None:
-        return os.path.expanduser(self.cwd) if self.cwd else None
+        return local_path(self.cwd) if self.cwd else None
 
     def resolved_command(self) -> list[str]:
-        """The command with a leading `~` in each argument expanded, so configs need no absolute home paths."""
-        return [os.path.expanduser(a) if a.startswith("~") else a for a in self.command]
+        """The command with a leading `~` or `hf://` in each argument resolved, so configs need no absolute paths."""
+        return [local_path(a) for a in self.command]
 
 
 class UpstreamConfig(BaseModel):
@@ -41,6 +69,22 @@ class UpstreamConfig(BaseModel):
     # Link to the server's own web UI on the dashboard. Unset: derived from `kind` (oMLX: <base_url>/admin;
     # Unsloth Studio and llama-server: <base_url>), else no link.
     ui_url: str | None = None
+    # A named recipe (runtimes.py) that fills in every setting above that is not given here.
+    runtime: str | None = None
+    model: str | None = None              # what the runtime serves: a Hugging Face repo id, or a local folder
+    port: int | None = None               # default: the runtime's
+    options: dict[str, Any] = Field(default_factory=dict)      # the runtime's own; see `systemone-gateway runtimes`
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fill_from_runtime(cls, data):
+        if not isinstance(data, dict):
+            return data
+        if data.get("runtime"):
+            return runtimes.expand(data)
+        if extra := [k for k in ("model", "port", "options") if data.get(k)]:
+            raise ValueError(f"{extra} only apply with `runtime`")
+        return data
 
     def token(self) -> str | None:
         return os.environ.get(self.token_env) if self.token_env else None

@@ -1,6 +1,7 @@
 # Copy to models.yaml and edit. See docs/SPEC.md section 3.
-# A leading ~ is expanded in `cwd` and in each `command` argument. Every upstream below has run on an Apple Silicon
-# Mac; drop the ones you do not use.
+# Each upstream names a runtime, which knows how to start that server and talk to it. `uv run systemone-gateway
+# runtimes` lists them and their options. Any setting written here wins over the runtime's, and an upstream without a
+# runtime can give its own `launch` command (SPEC 3.1). Drop the ones you do not use.
 server:
   host: 127.0.0.1
   port: 8700
@@ -8,96 +9,49 @@ server:
   # keep_request_bodies: true          # show request bodies in the dashboard's recent requests (memory only)
 
 upstreams:
-  # Unsloth Studio: serves the original safetensors and loads a model on its first request.
-  # Model names are the ones its GET /api/settings/systemone lists. Start it yourself.
+  # Unsloth Studio: serves the original safetensors and loads a model on its first request. Start it yourself.
+  # Model names are the ones its GET /api/settings/systemone lists. Reads its key from UNSLOTH_TOKEN.
   unsloth:
-    base_url: http://127.0.0.1:8888
-    kind: unsloth                       # lets the dashboard show which model Studio has loaded
-    token_env: UNSLOTH_TOKEN
-    health_path: /api/settings/systemone
-    request_timeout_s: 3600            # first request may download the model
-    # Frees Unsloth's resident decision model (it holds one at a time) when another large model is needed.
-    # Owner-only route in Unsloth Studio (studio/backend/routes/settings.py, unslothai/unsloth main 2026-12-12);
-    # it takes no body, so the {"model": ...} the gateway sends is ignored. Unsloth also unloads a llama.cpp or
-    # MLX decision model by itself after 300 s idle (IDLE_UNLOAD_S in core/systemone/laya_runtime.py).
-    unload_path: /api/settings/systemone/unload
+    runtime: unsloth
 
   # llama-server in router mode over the native decision GGUFs (POST /v1/systemone built in).
   # Make the preset first:  uv run python -m systemone_gateway.presets > llama-presets.ini
   llama:
-    base_url: http://127.0.0.1:8090
-    kind: llama-router                  # lets the dashboard show the router's loaded models
-    health_path: /health
-    launch:
-      command: ["llama-server", "--models-preset", "llama-presets.ini", "--port", "8090", "--models-max", "2"]
-      startup_timeout_s: 120
-    # Lets the one-large-model rule free a single GGUF here without stopping the router (llama-server README,
-    # POST /models/unload). Only used if a model on this upstream has `large: true`.
-    unload_path: /models/unload?wait=1
-    # Lets the dashboard's Load button load a GGUF before its first request (POST /models/load).
-    load_path: /models/load
+    runtime: llama-router
 
-  # KnowLine-31B-Gen2 with PelaAI's own front end (knowline_server.py, in the model repo) on its transformers
-  # backend, on Metal. The repo's serve_knowline.sh is for CUDA: it puts the same front end on SGLang. bf16 weights,
-  # 62 GB in memory and more on long requests (88 GB after a 10,000-token state). Text only: an image gets a 422.
-  # Leave `accelerate` out: with it, transformers loads through a device map, and on a 128 GB Mac that load pushed
-  # swap up by 56 GB. Without it the same load used no swap.
-  # `python -m` with `cwd` on the snapshot, not a path to the script: HF snapshot files are symlinks into blobs/, and
-  # Python would look for knowline_layout.py there.
+  # KnowLine-31B-Gen2 with PelaAI's own front end (in the model repo) on transformers and Metal. bf16 weights, 62 GB
+  # in memory and more on long requests (88 GB after a 10,000-token state). Text only: an image gets a 422.
   knowline:
-    base_url: http://127.0.0.1:8080
-    health_path: /health                # answers only once the weights are loaded
-    request_timeout_s: 900              # one full pass per question, no prefix cache: slow on long states
-    launch:
-      command: ["uv", "run", "--no-project", "--python", "3.12", "--with", "transformers==5.12.1", "--with", "torch==2.16.0",
-                "--with", "requests", "--with", "jinja2",
-                "python", "-m", "knowline_server", "--model", ".", "--backend", "hf", "--device", "mps",
-                "--served-model-name", "knowline-31b", "--temperatures", "temperatures.json", "--port", "8080"]
-      cwd: ~/.cache/huggingface/hub/models--PelaAI--KnowLine-31B-Gen2/snapshots/fd99a9ed2255d8a67dd47a44cc429e638f611593
-      startup_timeout_s: 900
+    runtime: knowline
+    model: PelaAI/KnowLine-31B-Gen2     # add @<commit> to pin a revision; this runtime runs code from the repo
 
-  # GLiDE 27B on MLX with NetProjects' server (glide-mlx README, "Use"). GET /health is 503 until loaded.
+  # GLiDE 27B on MLX with NetProjects' server.
   glide:
-    base_url: http://127.0.0.1:8790
-    health_path: /health
-    launch:
-      command: ["uv", "run", "--no-project", "--python", "3.12", "--with-requirements", "requirements.txt",
-                "python", "-m", "glide_mlx.server", "--port", "8790", "--model",
-                "~/.cache/huggingface/hub/models--netprojects--GLiDE-27B-MLX-8bit/snapshots/b056a133039fcf04d57bc2b2e801e58f5ca6dc77"]
-      cwd: ~/src/glide-mlx             # git clone https://github.com/internet-projects/glide-mlx
-      startup_timeout_s: 900
+    runtime: glide
+    model: netprojects/GLiDE-27B-MLX-8bit
+    options:
+      checkout: ~/src/glide-mlx         # git clone https://github.com/internet-projects/glide-mlx
 
   # KnowLine-12B MLX ships inference code (knowline_mlx.py) but no server, so systemone_gateway.wrap serves it.
   knowline-12b-mlx:
-    base_url: http://127.0.0.1:8791
-    health_path: /health
-    launch:
-      command: ["uv", "run", "--extra", "mlx", "python", "-m", "systemone_gateway.wrap", "--port", "8791", "--name", "knowline-12b",
-                "--class", "KnowLine",
-                "--module", "~/.cache/huggingface/hub/models--sergolsub--knowline-12B-MLX-8bit/snapshots/5039cec7745c8d5f118b8b91652d740192bd16e9/knowline_mlx.py",
-                "--model", "~/.cache/huggingface/hub/models--sergolsub--knowline-12B-MLX-8bit/snapshots/5039cec7745c8d5f118b8b91652d740192bd16e9"]
-      cwd: ~/src/systemone-gateway   # this repo
-      startup_timeout_s: 600
+    runtime: wrap
+    model: sergolsub/knowline-12B-MLX-8bit
+    options: {module: knowline_mlx.py, class: KnowLine}
 
   # kev's own server; on Apple Silicon it picks MLX automatically (kev-4b model card, "How to use").
   kev-mlx:
-    base_url: http://127.0.0.1:8008
-    launch:
-      command: ["uv", "run", "--extra", "serve", "python", "-m", "kev.serve", "--run", "jaredpalmer/kev-4b", "--port", "8008"]
-      cwd: ~/src/kev                   # git clone https://github.com/jaredpalmer/kev.git
-      startup_timeout_s: 900
+    runtime: kev
+    model: jaredpalmer/kev-4b
+    options:
+      checkout: ~/src/kev               # git clone https://github.com/jaredpalmer/kev.git
 
   # oMLX (the macOS app): its own POST /v1/systemone serves Clef, OpenJev, Decision 3.0 and LiquidAI d1 with their
   # decision heads, and answers from option-letter probabilities for any chat model it lists. Start the app
-  # yourself. Model names are oMLX's ids (GET /v1/models; an HF cache entry is "org--name"). It skips HF cache
-  # checkpoints that are not MLX, so use an MLX conversion such as mlx-community/clef-4bit, not Cloudflare/clef.
+  # yourself; it reads its key from OMLX_API_KEY. Model names are oMLX's ids (GET /v1/models; an HF cache entry is
+  # "org--name"). It skips HF cache checkpoints that are not MLX, so use an MLX conversion such as
+  # mlx-community/clef-4bit, not Cloudflare/clef.
   omlx:
-    base_url: http://127.0.0.1:9111     # oMLX's default port; Settings > Server
-    kind: omlx                          # dashboard: loaded models and a link to oMLX's /admin
-    token_env: OMLX_API_KEY             # oMLX requires its API key on /v1/* unless you turn that off
-    health_path: /health                # open; /v1/models needs the key
-    request_timeout_s: 1800             # the first request loads the model
-    unload_path: /v1/models/{model}/unload
+    runtime: omlx
 
 models:
   kev-4b:

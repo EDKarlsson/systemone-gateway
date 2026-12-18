@@ -30,7 +30,11 @@ that machine. It is not designed to be exposed to the internet or to untrusted n
 - **The operator and the local config.** `models.yaml` and the command line are trusted input. An upstream's
   `launch.command` is run as a process of the gateway's user, and `systemone_gateway.wrap --module` imports and
   runs the named Python file. Treat both like a shell script: only point them at code you trust, including
-  inference scripts shipped inside model repositories.
+  inference scripts shipped inside model repositories. The `knowline` and `wrap` runtimes run such scripts from the
+  Hugging Face cache; add `@<commit>` to `model` to pin the revision.
+- **Installed runtime plugins.** A package with a `systemone_gateway.runtimes` entry point is imported into the
+  gateway's process when `models.yaml` names its runtime (or when you run `systemone-gateway runtimes`). A request
+  can never name a runtime.
 - **Upstream servers you configure.** The gateway forwards requests to them and checks the shape of their answers,
   but it does not defend against a malicious upstream.
 
