@@ -14,6 +14,7 @@ Another package adds a runtime by exposing a `Runtime` object under the entry po
 
 It is imported only when models.yaml names it (or by `systemone-gateway runtimes`, which lists them all).
 """
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, entry_points, version
@@ -36,7 +37,12 @@ class Settings:
         """The model as a launch argument: a local path stays as it is, a repo id becomes an `hf://` reference,
         which the launch replaces with the repo's folder in the local Hugging Face cache."""
         m = self.model or ""
-        return m if m.startswith(("/", "~", ".", "hf://")) else f"hf://{m}"
+        if m.startswith("hf://"):
+            return m
+        if m.startswith(("/", "~", ".")) or os.path.isdir(os.path.expanduser(m)):
+            # An absolute path: the launch may run in another folder (glide's checkout), where a relative one breaks.
+            return os.path.abspath(os.path.expanduser(m))
+        return f"hf://{m}"
 
 
 @dataclass(frozen=True)
@@ -148,6 +154,8 @@ def _load(ep) -> Runtime:
         raise ValueError(f"runtime {ep.name!r} ({ep.value}) failed to load: {type(e).__name__}: {e}") from e
     if not isinstance(rt, Runtime):
         raise ValueError(f"runtime {ep.name!r}: {ep.value} is not a systemone_gateway.runtimes.Runtime")
+    if rt.name != ep.name:          # models.yaml names the entry point, so the listing must show that name
+        raise ValueError(f"runtime {ep.name!r}: {ep.value} calls itself {rt.name!r}; the names must match")
     return rt
 
 

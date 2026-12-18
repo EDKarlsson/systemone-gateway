@@ -33,6 +33,7 @@ def plugin(monkeypatch):
     eps = [EntryPoint("fake", "plugin_runtime:RUNTIME", runtimes.GROUP),
            EntryPoint("broken", "no_such_module_here:RUNTIME", runtimes.GROUP),
            EntryPoint("wrong", "plugin_runtime:NOT_A_RUNTIME", runtimes.GROUP),
+           EntryPoint("renamed", "plugin_runtime:RUNTIME", runtimes.GROUP),
            EntryPoint("kev", "no_such_module_here:RUNTIME", runtimes.GROUP)]
     monkeypatch.setattr(runtimes, "entry_points", lambda group: eps)
     yield
@@ -81,6 +82,30 @@ def test_explicit_null_launch_is_kept():
     assert UpstreamConfig.model_validate(u.model_dump()) == u
     with pytest.raises(ValidationError, match="launch: null"):
         up(runtime="llama-router", launch=None, options={"args": ["--verbose"]})
+
+
+def test_two_launched_upstreams_cannot_share_an_address():
+    wrap = {"runtime": "wrap", "model": "/m", "options": {"module": "d.py", "class": "D"}}
+    models = {"a": {"backend": "systemone_http", "upstream": "a"}}
+    with pytest.raises(ValidationError, match="share http://127.0.0.1:8791"):
+        Config.model_validate({"upstreams": {"a": wrap, "b": wrap}, "models": models})
+    with pytest.raises(ValidationError, match="give each its own `port`"):
+        Config.model_validate({"upstreams": {"a": wrap, "b": {"base_url": "http://127.0.0.1:8791/"}},
+                               "models": models})
+    Config.model_validate({"upstreams": {"a": wrap, "b": {**wrap, "port": 8792}}, "models": models})
+    Config.model_validate({"upstreams": {"a": {"base_url": "http://127.0.0.1:9"},
+                                         "b": {"base_url": "http://127.0.0.1:9"}}, "models": models})
+
+
+def test_local_model_folders_become_absolute(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "weights" / "glide").mkdir(parents=True)
+    for model in ("weights/glide", "./weights/glide"):
+        u = up(runtime="glide", model=model, options={"checkout": "/src/glide-mlx"})
+        cmd = u.launch.command
+        assert cmd[cmd.index("--model") + 1] == str(tmp_path / "weights" / "glide")
+    u = up(runtime="glide", model="org/name", options={"checkout": "/src/glide-mlx"})
+    assert u.launch.command[u.launch.command.index("--model") + 1] == "hf://org/name"
 
 
 def test_wrap_points_at_the_file_in_the_repo(hub):
@@ -141,7 +166,7 @@ async def test_installed_runtime_launches_and_answers(plugin):
 
 
 def test_bad_plugins_are_named_and_built_ins_cannot_be_replaced(plugin, capsys):
-    for name, message in (("broken", "failed to load"), ("wrong", "is not a")):
+    for name, message in (("broken", "failed to load"), ("wrong", "is not a"), ("renamed", "names must match")):
         with pytest.raises(ValidationError, match=message):
             up(runtime=name)
     assert runtimes.get("kev") is runtimes.BUILTIN["kev"]

@@ -127,6 +127,20 @@ class Config(BaseModel):
     upstreams: dict[str, UpstreamConfig] = Field(default_factory=dict)
     models: dict[str, ModelConfig] = Field(min_length=1)
 
+    @model_validator(mode="after")
+    def _one_launch_per_address(self):
+        # Two upstreams at one address where either launches a process: the second would find the first one's
+        # server healthy and send its requests there (two `wrap` runtimes on the default port, say).
+        seen: dict[str, str] = {}
+        launched = {k for k, u in self.upstreams.items() if u.launch is not None}
+        for key, u in self.upstreams.items():
+            addr = u.base_url.rstrip("/")
+            if (other := seen.get(addr)) and (key in launched or other in launched):
+                raise ValueError(f"upstreams {other!r} and {key!r} share {addr} and one of them launches a server; "
+                                 f"give each its own `port`")
+            seen.setdefault(addr, key)
+        return self
+
     def upstream_for(self, name: str) -> tuple[str, UpstreamConfig] | None:
         """The (key, config) of the upstream that serves model `name`; an inline base_url gets its own key."""
         m = self.models[name]
