@@ -654,3 +654,39 @@ async def test_requests_for_a_model_becoming_large_wait_while_it_is_freed(tmp_pa
     finally:
         p.terminate()
         await p.wait()
+
+
+async def test_first_load_running_when_a_model_becomes_large_is_drained_first(tmp_path):
+    """A request that is still starting the model (its upstream's first health probe) when the model becomes large
+    must finish before the reload decides whether the model is loaded. Here the upstream has no unload_path and was
+    started by hand, so once that load lands the reload is refused (409) instead of publishing an untracked load."""
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    ups = {"r": {"base_url": f"http://127.0.0.1:{port}"}}
+    write(f, {"a": {"backend": "systemone_http", "upstream": "r"}}, ups)
+    p = await hand_started(port)
+    try:
+        app = app_from(f)
+        async with app.router.lifespan_context(app):
+            async with Client(app) as c:
+                up = app.state.upstreams["r"]
+                real, probing, go = up._healthy, asyncio.Event(), asyncio.Event()
+
+                async def slow_probe():
+                    probing.set()
+                    await go.wait()
+                    return await real()
+                up._healthy = slow_probe
+                first = asyncio.create_task(ask(c, "a"))
+                await asyncio.wait_for(probing.wait(), 10)
+                write(f, {"a": {"backend": "systemone_http", "upstream": "r", "large": True}}, ups)
+                reload = asyncio.create_task(c.act("/admin/api/reload"))
+                await asyncio.sleep(0.3)
+                assert not reload.done()                       # waits for the first load
+                go.set()
+                assert (await first).status_code == 200
+                assert (await reload).status_code == 409
+                assert not app.state.registry["a"].cfg.large   # nothing changed
+    finally:
+        p.terminate()
+        await p.wait()

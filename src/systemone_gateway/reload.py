@@ -99,7 +99,11 @@ async def _apply(app, new: Config) -> dict:
                 log.info("config reload: large model %s was removed or changed; freed it (%s)", r, freed["how"])
             # A model that was small and becomes large may be loaded already, outside the rule's bookkeeping: free it
             # now, or the next large model would load beside it.
-            for n in sorted(n for n in promoted if registry[n].status in ("ready", "starting")):   # _free drains a first load
+            for n in sorted(promoted):
+                # a request already running for it (perhaps its first load) finishes first; new ones are held
+                await gate._drain(gate._key(n))
+                if registry[n].status not in ("ready", "starting"):
+                    continue
                 res = await gate._free(n, None, "config reload: now large")
                 await _refuse_unless_freed(res, f"{n}, which became large,", new_ups, upstreams)
                 log.info("config reload: %s became large; freed it (%s)", n, res["how"])
