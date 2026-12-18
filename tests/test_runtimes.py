@@ -68,6 +68,21 @@ def test_base_url_sets_the_launch_port():
     assert u.launch.command[u.launch.command.index("--port") + 1] == "8095"
 
 
+def test_base_url_without_a_port_uses_the_schemes():
+    u = up(runtime="llama-router", base_url="http://127.0.0.1")
+    assert u.launch.command[u.launch.command.index("--port") + 1] == "80"
+    with pytest.raises(ValidationError, match="disagree"):
+        up(runtime="llama-router", base_url="http://127.0.0.1", port=8090)
+
+
+def test_explicit_null_launch_is_kept():
+    u = up(runtime="llama-router", base_url="http://127.0.0.1:8095", launch=None)
+    assert u.launch is None and u.base_url == "http://127.0.0.1:8095"
+    assert UpstreamConfig.model_validate(u.model_dump()) == u
+    with pytest.raises(ValidationError, match="launch: null"):
+        up(runtime="llama-router", launch=None, options={"args": ["--verbose"]})
+
+
 def test_wrap_points_at_the_file_in_the_repo(hub):
     u = up(runtime="wrap", model="org/model", options={"module": "decide.py", "class": "D"})
     cmd = u.launch.resolved_command()

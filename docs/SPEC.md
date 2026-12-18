@@ -167,7 +167,9 @@ upstreams:
 
 - A runtime is a function from `model`, `port` and `options` to the upstream settings above. It starts nothing: the
   gateway launches and supervises the result like any other upstream. Settings in the file win over the runtime's;
-  `options.args` adds arguments to its command.
+  `options.args` adds arguments to its command. `launch: null` keeps the runtime's other settings but never starts a
+  process (for a server managed elsewhere). The launch port comes from `port`, else from `base_url` (its scheme's
+  port, 80 or 443, when the URL names none), else the runtime's default.
 - Built in: `unsloth`, `omlx`, `llama-router`, `knowline`, `glide`, `kev`, `wrap`. `systemone-gateway runtimes` lists
   them with their options.
 - An installed package adds one with an entry point in the group `systemone_gateway.runtimes` that points at a

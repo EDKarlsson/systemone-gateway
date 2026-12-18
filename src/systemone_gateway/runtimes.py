@@ -179,7 +179,8 @@ def expand(data: dict[str, Any]) -> dict[str, Any]:
 
     port = data.get("port")
     if data.get("base_url"):
-        url_port = urlsplit(data["base_url"]).port
+        url = urlsplit(data["base_url"])
+        url_port = url.port or {"http": 80, "https": 443}.get(url.scheme)   # no port in the URL: the scheme's
         if port is not None and url_port != int(port):
             raise ValueError(f"{where}: `port` {port} and `base_url` {data['base_url']} disagree; give one of them")
         port = port or url_port
@@ -187,12 +188,18 @@ def expand(data: dict[str, Any]) -> dict[str, Any]:
 
     built = rt.build(Settings(port, data.get("model"), options))
     launch = built.get("launch")
-    if args:
-        if not launch:
-            raise ValueError(f"{where}: option `args` needs a runtime that launches a server")
-        launch = {**launch, "command": [*launch["command"], *map(str, args)]}
-    if launch or data.get("launch"):
-        built = {**built, "launch": {**(launch or {}), **(data.get("launch") or {})}}
+    if "launch" in data and data["launch"] is None:
+        # `launch: null` in the file: a server managed elsewhere, so the gateway must never start the runtime's own.
+        if args:
+            raise ValueError(f"{where}: option `args` has no command to add to with `launch: null`")
+        built = {**built, "launch": None}
+    else:
+        if args:
+            if not launch:
+                raise ValueError(f"{where}: option `args` needs a runtime that launches a server")
+            launch = {**launch, "command": [*launch["command"], *map(str, args)]}
+        if launch or data.get("launch"):
+            built = {**built, "launch": {**(launch or {}), **(data.get("launch") or {})}}
     return {"base_url": f"http://127.0.0.1:{port}", **built, **{k: v for k, v in data.items() if k != "launch"}}
 
 
