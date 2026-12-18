@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The repository moved to the ushabti-io organization: https://github.com/ushabti-io/systemone-gateway. Project
+  URLs in `pyproject.toml`, the README and SECURITY.md point there. GitHub redirects the old address.
 - Reload `models.yaml` without a restart (#22): `POST /admin/api/reload`, a Reload button on the Config page, or
   `SIGHUP`. A file that does not load or validate changes nothing (422 with the error). Unchanged upstreams keep
   their processes; removed or changed upstreams the gateway launched are stopped after their running requests
