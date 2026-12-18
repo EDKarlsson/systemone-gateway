@@ -152,7 +152,32 @@ models:
 - `upstream_model` is the `model` value sent upstream; the response reports the public name.
 - `token_env` names an environment variable; tokens never go in the file.
 - A model may give `base_url` (and `launch`) inline instead of naming an upstream.
+- In `launch`, a `cwd` or argument starting with `hf://org/name[@revision][/file]` becomes that path in the local
+  Hugging Face cache. Nothing is downloaded: if it is missing, the request gets a 503 with the `hf download` command.
 - Full example: `models.example.yaml`.
+
+**Runtimes** (`src/systemone_gateway/runtimes.py`). An upstream can name a `runtime` instead of spelling out its
+server's settings:
+
+```yaml
+upstreams:
+  knowline: {runtime: knowline, model: PelaAI/KnowLine-31B-Gen2}
+  glide:    {runtime: glide, model: netprojects/GLiDE-27B-MLX-8bit, options: {checkout: ~/src/glide-mlx}}
+```
+
+- A runtime is a function from `model`, `port` and `options` to the upstream settings above. It starts nothing: the
+  gateway launches and supervises the result like any other upstream. Settings in the file win over the runtime's;
+  `options.args` adds arguments to its command. `launch: null` keeps the runtime's other settings but never starts a
+  process (for a server managed elsewhere). The launch port comes from `port`, else from `base_url` (its scheme's
+  port, 80 or 443, when the URL names none), else the runtime's default. Two upstreams at one address where either
+  launches a server are refused, so give each launched runtime its own `port`.
+- `model` is a local folder when it starts with `/`, `~` or `.`, or names a folder that exists; it is passed to the
+  launch as an absolute path. Anything else is a Hugging Face repo id, found in the local cache at launch.
+- Built in: `unsloth`, `omlx`, `llama-router`, `knowline`, `glide`, `kev`, `wrap`. `systemone-gateway runtimes` lists
+  them with their options.
+- An installed package adds one with an entry point in the group `systemone_gateway.runtimes` that points at a
+  `Runtime` object whose `name` matches the entry point's. It is imported only when the config names it, or by
+  `systemone-gateway runtimes`. A built-in name cannot be replaced.
 
 ### 3.2 Errors from upstreams
 
@@ -282,7 +307,7 @@ Tested through the gateway on an Apple Silicon Mac (128 GB) on 2026-12-12, with 
 | glide-27b | glide-mlx server, netprojects/GLiDE-27B-MLX-8bit | ok | Fastino Community License |
 | knowline-12b | `systemone_gateway.wrap` + knowline_mlx.py, sergolsub/knowline-12B-MLX-8bit | ok | Apache-2.0 |
 | kev-9b, laya, clef, nimble GGUFs | llama-server router | configured, not run (GGUFs not downloaded) | as above |
-| kev-4b-mlx | kev.serve (MLX) | configured, not run | Apache-2.0 |
+| kev-4b-mlx | kev.serve (MLX) | ok (2026-12-18) | Apache-2.0 |
 
 ## 5. Open questions
 

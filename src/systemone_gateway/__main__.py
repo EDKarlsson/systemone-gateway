@@ -1,6 +1,7 @@
 """systemone-gateway [--config models.yaml] [--host H] [--port P]
 systemone-gateway check [--url URL] [--model NAME ...]   (see systemone_gateway.check)
-systemone-gateway bench [--set FILE] [--model NAME ...] (see systemone_gateway.bench)"""
+systemone-gateway bench [--set FILE] [--model NAME ...] (see systemone_gateway.bench)
+systemone-gateway runtimes                              (see systemone_gateway.runtimes)"""
 import argparse
 import sys
 
@@ -17,6 +18,9 @@ def main() -> None:
     if sys.argv[1:2] == ["bench"]:
         from .bench import main as bench
         sys.exit(bench(sys.argv[2:]))
+    if sys.argv[1:2] == ["runtimes"]:
+        from .runtimes import main as runtimes
+        sys.exit(runtimes(sys.argv[2:]))
     ap = argparse.ArgumentParser(prog="systemone-gateway", description="systemone-gateway: one endpoint for many System One decision models")
     ap.add_argument("--config", default="models.yaml")
     ap.add_argument("--host")
