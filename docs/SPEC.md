@@ -314,11 +314,14 @@ handler itself; the outcome of a SIGHUP reload is in `gateway.log`.
 4. Upstreams that were removed, or whose settings changed, are retired: they never launch again (a request that
    picked one up before the swap gets 503), each waits for its running requests to finish, and then it is closed.
    One the gateway launched is stopped with its process group; one started by hand is left running.
-   A new upstream at the same `base_url` waits until the retired one is stopped before its first health check,
-   so it never adopts a process that is about to stop. A large-model request that was waiting for the lock when
+   A new upstream at the same `base_url` as a retired one with a `launch` block waits until every such retired
+   upstream is stopped before its first health check, so it never adopts a process that is about to stop; a
+   retired upstream started by hand is never stopped, so its replacement does not wait. Retirement keeps running
+   if the reload is cancelled, and shutdown waits for it. A large-model request that was waiting for the lock when
    its model was replaced or removed gets 503 instead of starting the old backend.
-   If the resident large model cannot be unloaded (the upstream refuses or cannot be reached), the reload is
-   refused with 502 and nothing changes, so the gateway never loses track of a model that is still in memory.
+   If the resident large model cannot be unloaded, the reload is refused and nothing changes, so the gateway
+   never loses track of a model that is still in memory: 502 when the upstream refuses or cannot be reached, 409
+   when it has no `unload_path` and was started by hand (unload it in that server's UI, then reload).
    A model that was small, has served requests, and becomes `large: true` is freed the same way before the swap,
    so it cannot stay loaded beside the next large model. A dashboard start of an upstream counts as a running
    request, so retiring that upstream waits for the start to finish.
@@ -327,7 +330,8 @@ handler itself; the outcome of a SIGHUP reload is in `gateway.log`.
 A reload applies `models`, `upstreams`, `server.default_model` and `server.keep_request_bodies`. The other server
 settings (`host`, `port`, `log_dir`, `dashboard`, `allowed_hosts`) are read once at start; the response lists under
 `restart_needed` those whose value in the file differs from the running one (a command-line override also shows up
-there; new upstreams keep logging where the running ones do). A reload that arrives while the gateway shuts down
+there; new upstreams keep logging where the running ones do). Turning `keep_request_bodies` off also drops the
+bodies already kept. The SIGHUP handler is installed before eager models start; a reload waits for that start. A reload that arrives while the gateway shuts down
 gets 503, and shutdown waits for one already running. The response names the models added, removed and changed,
 the upstreams added, removed, changed and stopped, and `freed` when the resident large model had to be freed.
 

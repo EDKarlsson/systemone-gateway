@@ -398,3 +398,91 @@ async def test_reload_waits_for_an_admin_start_of_an_upstream_it_retires(tmp_pat
             assert r.status_code == 200 and r.json()["upstreams"]["removed"] == ["u"]
             assert (await start).status_code == 200                   # finished, not cut off with a 500
             assert up.proc is None and up.retired
+
+
+async def hand_started(port):
+    p = await asyncio.create_subprocess_exec(sys.executable, FAKE, str(port))
+    for _ in range(50):
+        try:
+            httpx.get(f"http://127.0.0.1:{port}/v1/models")
+            return p
+        except httpx.HTTPError:
+            await asyncio.sleep(0.1)
+    raise RuntimeError("fake upstream did not start")
+
+
+async def test_reload_refused_when_resident_cannot_be_freed_at_all(tmp_path):
+    """Hand-started upstream, no unload_path: the gateway cannot free the resident, so removing it is refused
+    (409) rather than forgetting a model that stays in memory."""
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    ups = {"r": {"base_url": f"http://127.0.0.1:{port}"}}
+    write(f, {"big": {"backend": "systemone_http", "upstream": "r", "large": True}}, ups)
+    p = await hand_started(port)
+    try:
+        app = app_from(f)
+        async with app.router.lifespan_context(app):
+            async with Client(app) as c:
+                assert (await ask(c, "big")).status_code == 200
+                write(f, {"a": {"backend": "mock"}})
+                r = await c.act("/admin/api/reload")
+                assert r.status_code == 409 and "own UI" in r.json()["detail"]
+                assert list(app.state.registry) == ["big"] and app.state.gate.resident == "big"
+    finally:
+        p.terminate()
+        await p.wait()
+
+
+async def test_changed_hand_started_upstream_does_not_wait_for_old_requests(tmp_path):
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    up = {"base_url": f"http://127.0.0.1:{port}"}
+    write(f, {"m": {"backend": "systemone_http", "upstream": "u"}}, {"u": up})
+    p = await hand_started(port)
+    try:
+        app = app_from(f)
+        async with app.router.lifespan_context(app):
+            async with Client(app) as c:
+                slow = asyncio.create_task(ask(c, "m", state="sleep:2"))
+                await asyncio.sleep(0.3)
+                write(f, {"m": {"backend": "systemone_http", "upstream": "u"}}, {"u": {**up, "request_timeout_s": 60}})
+                reload = asyncio.create_task(c.act("/admin/api/reload"))
+                for _ in range(100):
+                    if app.state.upstreams["u"].cfg.request_timeout_s == 60:
+                        break
+                    await asyncio.sleep(0.02)
+                r = await asyncio.wait_for(ask(c, "m"), 1.5)      # not held until the slow request ends
+                assert r.status_code == 200 and not slow.done()
+                assert (await slow).status_code == 200 and (await reload).status_code == 200
+    finally:
+        p.terminate()
+        await p.wait()
+
+
+async def test_changed_resident_reports_stopped_after_it_is_freed(tmp_path):
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    ups = {"r": {"base_url": f"http://127.0.0.1:{port}", "unload_path": "/models/unload"}}
+    write(f, {"big": {"backend": "systemone_http", "upstream": "r", "large": True}}, ups)
+    p = await hand_started(port)
+    try:
+        app = app_from(f)
+        async with app.router.lifespan_context(app):
+            async with Client(app) as c:
+                assert (await ask(c, "big")).status_code == 200
+                write(f, {"big": {"backend": "systemone_http", "upstream": "r", "large": True,
+                                  "upstream_model": "big-v2"}}, ups)
+                assert (await c.act("/admin/api/reload")).status_code == 200
+                assert app.state.registry["big"].status == "stopped"     # unloaded, not "ready"
+    finally:
+        p.terminate()
+        await p.wait()
+
+
+def test_turning_body_capture_off_drops_kept_bodies():
+    from systemone_gateway.recent import RecentRequests
+    r = RecentRequests(keep_bodies=True)
+    r.record("m", 200, 1.0, "id1", body={"state": "secret"})
+    r.set_keep_bodies(False)
+    r.set_keep_bodies(True)
+    assert r.list()[0]["body"] is None

@@ -37,20 +37,24 @@ def create_app(cfg: Config, api_key: str | None = None, config_path: str | None 
         logs.attach_uvicorn()
         log.info("gateway: %d models, %d upstreams%s", len(registry), len(upstreams),
                  f", logs in {cfg.server.log_dir}" if cfg.server.log_dir else "")
-        for name, b in registry.items():
-            if cfg.models[name].start == "eager":
-                try:
-                    async with gate.use(name):
-                        await b.start()
-                except backends.BackendUnavailable:
-                    pass                    # reported by /v1/models; retried on the next request
+        # The SIGHUP handler goes in first, so a SIGHUP during a slow eager start reloads instead of ending the
+        # process; the reload waits for the lock that the eager start holds.
         sighup = _on_sighup(app)
+        async with app.state.reload_lock:
+            for name, b in list(registry.items()):
+                if cfg.models[name].start == "eager":
+                    try:
+                        async with gate.use(name):
+                            await b.start()
+                    except backends.BackendUnavailable:
+                        pass                # reported by /v1/models; retried on the next request
         yield
         if sighup:
             asyncio.get_running_loop().remove_signal_handler(signal.SIGHUP)
             await asyncio.gather(*app.state.sighup_tasks, return_exceptions=True)
         async with app.state.reload_lock:   # waits for a reload still running; later ones are refused
             app.state.shutting_down = True
+        await asyncio.gather(*app.state.retiring, return_exceptions=True)   # upstreams a reload is still stopping
         for b in list(registry.values()):
             await b.stop()
         for u in list(upstreams.values()):
@@ -61,6 +65,7 @@ def create_app(cfg: Config, api_key: str | None = None, config_path: str | None 
     # A reload (reload.py) swaps the contents of cfg.models, registry and upstreams in place, so every route
     # below and in admin.py sees the new config through the same objects.
     app.state.cfg, app.state.config_path, app.state.reload_lock = cfg, config_path, asyncio.Lock()
+    app.state.retiring = set()             # retirement tasks of reloads (reload.py), awaited on shutdown
     app.state.recent = recent = RecentRequests(keep_bodies=cfg.server.keep_request_bodies)
     admin.install(app, cfg, api_key)       # registered first, so the request logger below wraps it
 

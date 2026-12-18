@@ -20,6 +20,7 @@ import yaml
 
 from . import backends
 from .backends import BackendUnavailable
+from .backends.systemone_http import SystemOneHTTPBackend
 from .config import Config, load
 from .logs import log
 
@@ -68,11 +69,15 @@ async def _apply(app, new: Config) -> dict:
     stopped = sorted(k for k, u in retired.items() if u.proc is not None)   # launched by the gateway
     # A new upstream at the address of one being retired waits until that one is stopped, so its first ensure()
     # does not take the old process (still answering health checks while it drains) for its own.
+    # Only a retired upstream with a launch block can own a process; one started by hand is never stopped, so
+    # its replacement need not wait.
     done = {}
     for u in retired.values():
+        if u.cfg.launch is None:
+            continue
         for n in new_ups.values():
             if n.base_url == u.base_url and all(n is not o for o in upstreams.values()):
-                n.after_retired = done.setdefault(u, asyncio.Event())
+                n.after_retired.append(done.setdefault(u, asyncio.Event()))
 
     freed = None
 
@@ -80,12 +85,8 @@ async def _apply(app, new: Config) -> dict:
         r = gate.resident
         if r is not None and (new_reg.get(r) is not registry.get(r) or not new.models[r].large):
             freed = await gate._free(r, None, "config reload")  # old registry still in place: frees it where it runs now
-            if freed["how"] == "failed":
-                # it is still loaded; swapping now would lose track of it and let the next large model load beside it
-                await _discard(new_ups, upstreams)
-                detail = f"could not unload the resident large model {r} ({freed['error']}); running config unchanged"
-                log.warning("config reload refused: %s", detail)
-                raise ReloadError(502, detail)
+            # if it is still loaded, swapping now would lose track of it and let the next large model load beside it
+            await _refuse_unless_freed(freed, f"the resident large model {r}", new_ups, upstreams)
             gate.resident = None
             log.info("config reload: large model %s was removed or changed; freed it (%s)", r, freed["how"])
         # A model that was small and becomes large may be loaded already, outside the rule's bookkeeping: free it
@@ -93,12 +94,9 @@ async def _apply(app, new: Config) -> dict:
         for n in sorted(n for n, m in new.models.items() if m.large and n in registry and not registry[n].cfg.large
                         and registry[n].status == "ready"):
             res = await gate._free(n, None, "config reload: now large")
-            if res["how"] == "failed":
-                await _discard(new_ups, upstreams)
-                detail = f"could not unload {n}, which became large ({res['error']}); running config unchanged"
-                log.warning("config reload refused: %s", detail)
-                raise ReloadError(502, detail)
+            await _refuse_unless_freed(res, f"{n}, which became large,", new_ups, upstreams)
             log.info("config reload: %s became large; freed it (%s)", n, res["how"])
+        _reconcile(new_reg, registry, upstreams)
         for u in retired.values():
             u.retired = True                   # a request that already picked it up gets a 503, not a relaunch
         registry.clear()
@@ -108,7 +106,7 @@ async def _apply(app, new: Config) -> dict:
         cfg.models, cfg.upstreams = new.models, new.upstreams
         for k in RELOADABLE_SERVER:
             setattr(cfg.server, k, getattr(new.server, k))
-        app.state.recent.keep_bodies = cfg.server.keep_request_bodies
+        app.state.recent.set_keep_bodies(cfg.server.keep_request_bodies)
 
     async def retire(u):
         try:
@@ -118,7 +116,14 @@ async def _apply(app, new: Config) -> dict:
         finally:
             if u in done:
                 done[u].set()
-    await asyncio.gather(*(retire(u) for u in retired.values()))
+    # Each retirement runs as its own task, tracked on app.state so shutdown waits for it, and shielded so that a
+    # cancelled reload cannot leave a launched process behind.
+    tasks = [asyncio.ensure_future(retire(u)) for u in retired.values()]
+    app.state.retiring.update(tasks)
+    for t in tasks:
+        t.add_done_callback(app.state.retiring.discard)
+    if tasks:
+        await asyncio.shield(asyncio.gather(*tasks))
 
     for name in added + changed:
         if new.models[name].start == "eager":
@@ -143,6 +148,36 @@ async def _apply(app, new: Config) -> dict:
              f"; restart needed for server.{', server.'.join(restart)}" if restart else "")
     return out
 
+
+
+async def _refuse_unless_freed(res: dict, what: str, new_ups: dict, running: dict) -> None:
+    """Raise ReloadError (nothing changed) when `what` is still in memory after _free()."""
+    if res["how"] == "failed":
+        status, why = 502, res["error"]
+    elif res["how"] == "not freed":
+        status, why = 409, ("its upstream has no unload_path and was not started by the gateway; unload it in that "
+                            "server's own UI, then reload")
+    else:
+        return
+    await _discard(new_ups, running)
+    detail = f"could not unload {what} ({why}); running config unchanged"
+    log.warning("config reload refused: %s", detail)
+    raise ReloadError(status, detail)
+
+
+def _reconcile(new_reg: dict, old_reg: dict, old_ups: dict) -> None:
+    """Bring new backends' status in line with the running state after any frees: a changed model on the same
+    upstream takes its predecessor's status; a new one on a reused upstream is ready if that server is."""
+    reused = [u for u in old_ups.values()]
+    for name, b in new_reg.items():
+        old = old_reg.get(name)
+        if b is old or not isinstance(b, SystemOneHTTPBackend):
+            continue
+        if isinstance(old, SystemOneHTTPBackend) and old.upstream is b.upstream and old.status != "starting":
+            b.status, b.last_error = old.status, old.last_error
+        elif any(b.upstream is u for u in reused):
+            # "starting" belongs to a request still running on the old object; the next request settles it
+            b.status, b.last_error = ("ready" if b.upstream.ready else "stopped"), None
 
 
 async def _discard(new_ups: dict, running: dict) -> None:
