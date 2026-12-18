@@ -79,7 +79,7 @@ Decided 2026-12-13 (#11):
 ## Later (not scheduled; candidates for 0.3)
 
 - Finish oMLX support (PR #10).
-- Download and run the decision GGUFs not yet tried (kev-9b, laya, clef and nimble GGUFs; knowline-31b-q8) and
+- Download and run the decision GGUFs not yet tried (kev-9b, laya, clef and nimble GGUFs) and
   kev-4b-mlx; finish the GLiDE-mlx-8bit download.
 - A GitHub Release page per tag, generated from CHANGELOG.md.
 - SPEC open questions: normalising extras across models; binding to the LAN with an API key.

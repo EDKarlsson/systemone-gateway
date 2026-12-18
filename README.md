@@ -90,7 +90,7 @@ systemone-gateway itself is Apache-2.0 (see [LICENSE](LICENSE)). The models it r
 | laya-gguf | [ggml-org/Laya-GGUF](https://hf.co/ggml-org/Laya-GGUF) | Apache-2.0 |
 | nimble-9b-v3 | [bespokelabs/Bespoke-Nimble-9B-v3](https://hf.co/bespokelabs/Bespoke-Nimble-9B-v3) | CC BY-NC 4.0 |
 | knowline-12b | [sergolsub/knowline-12B-MLX-8bit](https://hf.co/sergolsub/knowline-12B-MLX-8bit) | Apache-2.0 |
-| knowline-31b, knowline-31b-q8 | [mradermacher/KnowLine-31B-Gen1-GGUF](https://hf.co/mradermacher/KnowLine-31B-Gen1-GGUF) | Apache-2.0 |
+| knowline-31b | [PelaAI/KnowLine-31B-Gen2](https://hf.co/PelaAI/KnowLine-31B-Gen2) | Apache-2.0 |
 | clef-omlx | [mlx-community/clef-4bit](https://hf.co/mlx-community/clef-4bit) | Apache-2.0 |
 | glide-27b | [netprojects/GLiDE-27B-MLX-8bit](https://hf.co/netprojects/GLiDE-27B-MLX-8bit) | Fastino Community License |
 

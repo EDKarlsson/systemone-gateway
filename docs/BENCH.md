@@ -7,7 +7,8 @@ accuracy, calibration and latency side by side. See `uv run systemone-gateway be
 
 All nine configured decision models, through one gateway, one model at a time. Large models were marked
 `large: true` and the Unsloth upstream had `unload_path`, so the gateway freed each large model before loading the
-next (the log shows five unloads or stops). Columns:
+next (the log shows five unloads or stops). `knowline-31b` in this run is KnowLine-31B-Gen1 (Q4_K_S GGUF), since
+replaced by Gen2 (see the last section). Columns:
 
 - `accuracy`: share of items where the model's choice is the labelled answer.
 - `p_right`: mean probability the model gave the labelled answer. `brier`: mean Brier score over the options (0 is perfect).
@@ -97,3 +98,21 @@ scores from option-letter probabilities. The `clef` row is the Unsloth run above
   `/v1/models/{model}/unload`.
 - The 4-bit Clef matches the Unsloth Clef's accuracy and calibration on this easy set. It was not run on the
   harder 115-item set.
+
+## KnowLine-31B-Gen2 (2026-12-18)
+
+`PelaAI/KnowLine-31B-Gen2`, bf16 weights, on the same Mac through the gateway, with the `knowline` upstream from
+`models.example.yaml` (PelaAI's `knowline_server.py`, `--backend hf --device mps`). Bundled sample. The Gen1 row is the
+Q4_K_S GGUF run above, for comparison.
+
+| model | n | accuracy | p_right | brier | cold_s | median_s | p90_s |
+|---|---|---|---|---|---|---|---|
+| knowline-31b (Gen1 Q4_K_S, 2026-12-12) | 25 | 1.000 | 0.960 | 0.021 | 13.42 | 0.510 | 0.544 |
+| knowline-31b (Gen2 bf16) | 25 | 0.960 | 0.952 | 0.032 | 24.68 | 0.336 | 0.403 |
+
+- The cold time is from `systemone-gateway check`, which loaded the model just before the bench.
+- The one miss is `sentiment-06`, labelled neutral, answered positive (neutral got 0.40).
+- Long states are slow, because this backend reads the whole prompt again for every question. Three questions took
+  58 s on a 2,600-token state (which the front end writes twice) and 171 s on a 10,200-token state (written once).
+- Memory: 62 GB once loaded, 88 GB after the long requests above.
+- Not run on the 115-item set.

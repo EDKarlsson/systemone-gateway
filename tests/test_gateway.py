@@ -201,7 +201,7 @@ def test_example_config_loads():
     c_ = load(Path(__file__).parent.parent / "models.example.yaml")
     from systemone_gateway.backends import build_all
     backends_, upstreams = build_all(c_)
-    assert set(upstreams) == {"unsloth", "llama", "knowline", "knowline-q8", "glide", "knowline-12b-mlx", "kev-mlx", "omlx"}
+    assert set(upstreams) == {"unsloth", "llama", "knowline", "glide", "knowline-12b-mlx", "kev-mlx", "omlx"}
     assert backends_["laya"].upstream is backends_["kev-4b"].upstream
 
 

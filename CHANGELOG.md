@@ -7,6 +7,9 @@
   their processes; removed or changed upstreams the gateway launched are stopped after their running requests
   finish; a removed resident large model is freed first. Applies models, upstreams, `server.default_model` and
   `server.keep_request_bodies`; other server settings are reported under `restart_needed` (SPEC 3.5).
+- `models.example.yaml`: `knowline-31b` is now KnowLine-31B-Gen2 (PelaAI/KnowLine-31B-Gen2, bf16), served by the
+  front end in its own repo on transformers and Metal. The Gen1 GGUF entries (`knowline-31b` on Q4_K_S and
+  `knowline-31b-q8`) are gone. Results in docs/BENCH.md.
 - An upstream's 409 (Unsloth Studio `gpu_busy`) is documented in SPEC 3.2: the gateway answers 503 with the
   upstream's message and a hint to free what that server holds (#34).
 - Load, unload, start and stop from the dashboard (#15): buttons on the Overview and Models pages (stop asks for

@@ -109,7 +109,7 @@ app ──HTTP──▶ gateway (FastAPI, default 127.0.0.1:8700)
                  ├─ systemone_http ──▶ Upstream (shared by every model it serves; can launch and supervise it)
                  │                      ├─ Unsloth Studio :8888     kev-4b, clef, nimble, laya (safetensors)
                  │                      ├─ llama-server router :8090 native decision GGUFs (kev-9b, ...)
-                 │                      ├─ KnowLine front end :8080  PelaAI front end on a llama-server
+                 │                      ├─ KnowLine front end :8080  KnowLine-31B-Gen2, PelaAI front end on transformers
                  │                      ├─ glide-mlx server :8790    GLiDE 27B on MLX
                  │                      ├─ systemone_gateway.wrap :8791           KnowLine-12B MLX (knowline_mlx.py)
                  │                      ├─ kev.serve :8008           kev-4b on MLX
@@ -319,11 +319,10 @@ Tested through the gateway on an Apple Silicon Mac (128 GB) on 2026-12-12, with 
 |---|---|---|---|
 | kev-4b, clef, nimble-9b-v3, laya, kev-9b | Unsloth Studio | ok | Apache-2.0; nimble CC BY-NC 4.0 |
 | kev-4b-gguf | llama-server router, ggml-org/Kev-4B-GGUF Q8_0 | ok | Apache-2.0 |
-| knowline-31b | PelaAI front end + llama-server, Q4_K_S GGUF | ok | Apache-2.0 |
+| knowline-31b | PelaAI front end on transformers (Metal), PelaAI/KnowLine-31B-Gen2 bf16 | ok (2026-12-18) | Apache-2.0 |
 | glide-27b | glide-mlx server, netprojects/GLiDE-27B-MLX-8bit | ok | Fastino Community License |
 | knowline-12b | `systemone_gateway.wrap` + knowline_mlx.py, sergolsub/knowline-12B-MLX-8bit | ok | Apache-2.0 |
 | kev-9b, laya, clef, nimble GGUFs | llama-server router | configured, not run (GGUFs not downloaded) | as above |
-| knowline-31b-q8 | PelaAI front end + llama-server, Q8_0 GGUF | configured, not run | Apache-2.0 |
 | kev-4b-mlx | kev.serve (MLX) | configured, not run | Apache-2.0 |
 
 ## 5. Open questions
