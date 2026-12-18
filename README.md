@@ -24,7 +24,7 @@ This project aims to create a unified way to server various decision models thro
 - The gateway routes to servers that already speak System One: Unsloth Studio, llama-server (router mode, native decision GGUFs), the KnowLine front end, the glide-mlx server (GLiDE 27B), kev.serve (MLX) and oMLX. It can launch them on demand.
 - `systemone_gateway.wrap` serves a model that ships inference code but no server (KnowLine-12B MLX's `knowline_mlx.py`). Through the `wrap` runtime, uv installs the MLX packages it needs. A `mock` model needs nothing.
 - Each upstream in `models.yaml` names a runtime (`unsloth`, `omlx`, `llama-router`, `knowline`, `glide`, `kev` or `wrap`), which knows how to start that server. `uv run systemone-gateway runtimes` lists them and their options. Another Python package can add its own; see [SPEC 3.1](docs/SPEC.md).
-- Design and API: [docs/SPEC.md](docs/SPEC.md). Plan and next release: [docs/ROADMAP.md](docs/ROADMAP.md); tasks are [GitHub issues](https://github.com/EDKarlsson/systemone-gateway/issues).
+- Design and API: [docs/SPEC.md](docs/SPEC.md). Plan and next release: [docs/ROADMAP.md](docs/ROADMAP.md); tasks are [GitHub issues](https://github.com/ushabti-io/systemone-gateway/issues).
 
 ## Quick start (Apple Silicon Mac)
 

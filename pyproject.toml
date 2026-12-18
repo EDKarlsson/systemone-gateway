@@ -38,8 +38,8 @@ mlx = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/EDKarlsson/systemone-gateway"
-Issues = "https://github.com/EDKarlsson/systemone-gateway/issues"
+Homepage = "https://github.com/ushabti-io/systemone-gateway"
+Issues = "https://github.com/ushabti-io/systemone-gateway/issues"
 
 [project.scripts]
 systemone-gateway = "systemone_gateway.__main__:main"

@@ -5,7 +5,7 @@
 Please report security problems privately, not in a public issue or pull request.
 
 1. Use GitHub private vulnerability reporting:
-   [open a draft security advisory](https://github.com/EDKarlsson/systemone-gateway/security/advisories/new), or go
+   [open a draft security advisory](https://github.com/ushabti-io/systemone-gateway/security/advisories/new), or go
    to the repository's **Security** tab and choose **Report a vulnerability**.
 2. If you cannot use GitHub for this, open a public issue that only asks for a private contact, with no details of
    the problem.
