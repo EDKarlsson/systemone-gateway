@@ -13,6 +13,7 @@ This sits above llama-server's own limits (--models-max, --models-memory-margin)
 one router process. Large models on the same upstream with no unload_path are left to that upstream.
 """
 import asyncio
+import contextlib
 from urllib.parse import quote
 from contextlib import asynccontextmanager
 
@@ -40,6 +41,7 @@ class LargeModelGate:
         self.registry, self.upstreams = registry, upstreams
         self.resident: str | None = None          # the large model that was last made resident
         self._switch = asyncio.Lock()
+        self._held: set[str] = set()              # small models a reload is making large (see holding())
         # Running requests per Upstream object (or "model:<name>" for other backends). Keyed by the object, not
         # its config key, so that after a reload an upstream being retired drains apart from its replacement.
         self._busy: dict[object, int] = {}
@@ -79,6 +81,13 @@ class LargeModelGate:
         """Hold this around start() and decide() for model `name`."""
         b = self.registry[name]
         key = self._key(name)
+        if not b.cfg.large and name in self._held:
+            # a reload is freeing this model as it becomes large: wait for it, then go by what it decided
+            async with self._switch:
+                pass
+            if self.registry.get(name) is not b:
+                raise BackendUnavailable(f"model {name!r} was changed by a config reload while this request "
+                                         "waited; retry")
         if not b.cfg.large:
             self._enter(key)
             try:
@@ -107,6 +116,15 @@ class LargeModelGate:
             raise
         finally:
             self._leave(key)
+
+    @contextlib.contextmanager
+    def holding(self, names):
+        """While held (with self._switch), new small-model requests for `names` wait instead of starting."""
+        self._held |= set(names)
+        try:
+            yield
+        finally:
+            self._held -= set(names)
 
     async def _evict(self, name: str, for_model: str) -> None:
         self.last_eviction = await self._free(name, for_model)

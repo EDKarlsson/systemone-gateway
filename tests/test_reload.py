@@ -608,3 +608,49 @@ async def test_unexpected_error_in_a_sighup_reload_is_logged(tmp_path, monkeypat
                     break
                 await asyncio.sleep(0.02)
         assert "config reload on SIGHUP failed" in caplog.text
+
+
+async def test_requests_for_a_model_becoming_large_wait_while_it_is_freed(tmp_path):
+    """While a reload frees a small model that becomes large, a new request for it must not reload it on the small
+    path (it would stay loaded outside the rule). It waits, then gets 503 and retries on the new config."""
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    ups = {"r": {"base_url": f"http://127.0.0.1:{port}", "unload_path": "/models/unload"}}
+    write(f, {"a": {"backend": "systemone_http", "upstream": "r"}}, ups)
+    p = await asyncio.create_subprocess_exec(sys.executable, FAKE, str(port))
+    try:
+        for _ in range(50):
+            try:
+                httpx.get(f"http://127.0.0.1:{port}/v1/models")
+                break
+            except httpx.HTTPError:
+                await asyncio.sleep(0.1)
+        app = app_from(f)
+        async with app.router.lifespan_context(app):
+            async with Client(app) as c:
+                assert (await ask(c, "a")).status_code == 200          # loaded while small
+                gate = app.state.gate
+                real_free, in_free, go = gate._free, asyncio.Event(), asyncio.Event()
+
+                async def slow_free(*a, **k):
+                    res = await real_free(*a, **k)
+                    in_free.set()
+                    await go.wait()                                    # the unload is done; the swap is not
+                    return res
+                gate._free = slow_free
+                write(f, {"a": {"backend": "systemone_http", "upstream": "r", "large": True}}, ups)
+                reload = asyncio.create_task(c.act("/admin/api/reload"))
+                await asyncio.wait_for(in_free.wait(), 10)
+                req = asyncio.create_task(ask(c, "a"))
+                await asyncio.sleep(0.3)
+                assert not req.done()                                  # held, not served on the small path
+                go.set()
+                assert (await reload).status_code == 200
+                assert (await req).status_code == 503
+                assert gate.resident is None
+                gate._free = real_free
+                assert (await ask(c, "a")).status_code == 200          # retried: now loads as the large model
+                assert gate.resident == "a"
+    finally:
+        p.terminate()
+        await p.wait()

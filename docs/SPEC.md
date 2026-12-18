@@ -324,7 +324,8 @@ handler itself; the outcome of a SIGHUP reload is in `gateway.log`.
    never loses track of a model that is still in memory: 502 when the upstream refuses or cannot be reached, 409
    when it has no `unload_path` and was started by hand (unload it in that server's UI, then reload).
    A model that was small, is loaded or loading, and becomes `large: true` is freed the same way before the swap,
-   so it cannot stay loaded beside the next large model. A dashboard start of an upstream counts as a running
+   so it cannot stay loaded beside the next large model. New requests for such a model wait while it is freed and then get 503
+   (retry on the new config), so none can load it again on the small-model path in between. A dashboard start of an upstream counts as a running
    request, so retiring that upstream waits for the start to finish.
 5. New or changed models with `start: eager` are started.
 

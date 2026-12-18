@@ -85,32 +85,35 @@ async def _apply(app, new: Config) -> dict:
 
     freed = None
 
+    # Small models that become large: new requests for them wait (then get 503 and retry on the new config) while
+    # they are freed and the swap is made, so none can load them again outside the rule's bookkeeping.
+    promoted = {n for n, m in new.models.items() if m.large and n in registry and not registry[n].cfg.large}
     async with gate._switch:
-        r = gate.resident
-        if r is not None and (new_reg.get(r) is not registry.get(r) or not new.models[r].large):
-            freed = await gate._free(r, None, "config reload")  # old registry still in place: frees it where it runs now
-            # if it is still loaded, swapping now would lose track of it and let the next large model load beside it
-            await _refuse_unless_freed(freed, f"the resident large model {r}", new_ups, upstreams)
-            gate.resident = None
-            log.info("config reload: large model %s was removed or changed; freed it (%s)", r, freed["how"])
-        # A model that was small and becomes large may be loaded already, outside the rule's bookkeeping: free it
-        # now, or the next large model would load beside it.
-        for n in sorted(n for n, m in new.models.items() if m.large and n in registry and not registry[n].cfg.large
-                        and registry[n].status in ("ready", "starting")):   # _free drains a first load
-            res = await gate._free(n, None, "config reload: now large")
-            await _refuse_unless_freed(res, f"{n}, which became large,", new_ups, upstreams)
-            log.info("config reload: %s became large; freed it (%s)", n, res["how"])
-        _reconcile(new_reg, registry, upstreams)
-        for u in retired.values():
-            u.retired = True                   # a request that already picked it up gets a 503, not a relaunch
-        registry.clear()
-        registry.update(new_reg)
-        upstreams.clear()
-        upstreams.update(new_ups)
-        cfg.models, cfg.upstreams = new.models, new.upstreams
-        for k in RELOADABLE_SERVER:
-            setattr(cfg.server, k, getattr(new.server, k))
-        app.state.recent.set_keep_bodies(cfg.server.keep_request_bodies)
+        with gate.holding(promoted):
+            r = gate.resident
+            if r is not None and (new_reg.get(r) is not registry.get(r) or not new.models[r].large):
+                freed = await gate._free(r, None, "config reload")  # old registry still in place: frees it where it runs now
+                # if it is still loaded, swapping now would lose track of it and let the next large model load beside it
+                await _refuse_unless_freed(freed, f"the resident large model {r}", new_ups, upstreams)
+                gate.resident = None
+                log.info("config reload: large model %s was removed or changed; freed it (%s)", r, freed["how"])
+            # A model that was small and becomes large may be loaded already, outside the rule's bookkeeping: free it
+            # now, or the next large model would load beside it.
+            for n in sorted(n for n in promoted if registry[n].status in ("ready", "starting")):   # _free drains a first load
+                res = await gate._free(n, None, "config reload: now large")
+                await _refuse_unless_freed(res, f"{n}, which became large,", new_ups, upstreams)
+                log.info("config reload: %s became large; freed it (%s)", n, res["how"])
+            _reconcile(new_reg, registry, upstreams)
+            for u in retired.values():
+                u.retired = True                   # a request that already picked it up gets a 503, not a relaunch
+            registry.clear()
+            registry.update(new_reg)
+            upstreams.clear()
+            upstreams.update(new_ups)
+            cfg.models, cfg.upstreams = new.models, new.upstreams
+            for k in RELOADABLE_SERVER:
+                setattr(cfg.server, k, getattr(new.server, k))
+            app.state.recent.set_keep_bodies(cfg.server.keep_request_bodies)
 
     stopped_now = set(stopped)
 
