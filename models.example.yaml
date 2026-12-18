@@ -23,7 +23,8 @@ upstreams:
   # in memory and more on long requests (88 GB after a 10,000-token state). Text only: an image gets a 422.
   knowline:
     runtime: knowline
-    model: PelaAI/KnowLine-31B-Gen2     # add @<commit> to pin a revision; this runtime runs code from the repo
+    # Pinned with @<commit>, because this runtime runs code from the model repo (so does `wrap` below).
+    model: PelaAI/KnowLine-31B-Gen2@fd99a9ed2255d8a67dd47a44cc429e638f611593
 
   # GLiDE 27B on MLX with NetProjects' server.
   glide:
@@ -35,7 +36,7 @@ upstreams:
   # KnowLine-12B MLX ships inference code (knowline_mlx.py) but no server, so systemone_gateway.wrap serves it.
   knowline-12b-mlx:
     runtime: wrap
-    model: sergolsub/knowline-12B-MLX-8bit
+    model: sergolsub/knowline-12B-MLX-8bit@5039cec7745c8d5f118b8b91652d740192bd16e9
     options: {module: knowline_mlx.py, class: KnowLine}
 
   # kev's own server; on Apple Silicon it picks MLX automatically (kev-4b model card, "How to use").

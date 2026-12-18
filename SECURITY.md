@@ -31,7 +31,8 @@ that machine. It is not designed to be exposed to the internet or to untrusted n
   `launch.command` is run as a process of the gateway's user, and `systemone_gateway.wrap --module` imports and
   runs the named Python file. Treat both like a shell script: only point them at code you trust, including
   inference scripts shipped inside model repositories. The `knowline` and `wrap` runtimes run such scripts from the
-  Hugging Face cache; add `@<commit>` to `model` to pin the revision.
+  Hugging Face cache. Pin the revision you reviewed with `@<commit>` on `model`, as `models.example.yaml` does;
+  without it, a later `hf download` can change the code that runs.
 - **Installed runtime plugins.** A package with a `systemone_gateway.runtimes` entry point is imported into the
   gateway's process when `models.yaml` names its runtime (or when you run `systemone-gateway runtimes`). A request
   can never name a runtime.
