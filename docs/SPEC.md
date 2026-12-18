@@ -313,16 +313,17 @@ handler itself; the outcome of a SIGHUP reload is in `gateway.log`.
    this use the new config; a removed model answers 404.
 4. Upstreams that were removed, or whose settings changed, are retired: they never launch again (a request that
    picked one up before the swap gets 503), each waits for its running requests to finish, and then it is closed.
-   One the gateway launched is stopped with its process group; one started by hand is left running.
-   A new upstream at the same `base_url` as a retired one with a `launch` block waits until every such retired
+   One the gateway launched is stopped with its process group, and stopping waits until every process in that
+   group has exited, not only the launcher; one started by hand is left running.
+   A new upstream at the same address (scheme, host in any case, and port, with the default port filled in) as a retired one with a `launch` block waits until every such retired
    upstream is stopped before its first health check, so it never adopts a process that is about to stop; a
    retired upstream started by hand is never stopped, so its replacement does not wait. Retirement keeps running
-   if the reload is cancelled, and shutdown waits for it. A large-model request that was waiting for the lock when
+   if the reload is cancelled, and shutdown waits for it; a later reload's replacement still waits for it. A large-model request that was waiting for the lock when
    its model was replaced or removed gets 503 instead of starting the old backend.
    If the resident large model cannot be unloaded, the reload is refused and nothing changes, so the gateway
    never loses track of a model that is still in memory: 502 when the upstream refuses or cannot be reached, 409
    when it has no `unload_path` and was started by hand (unload it in that server's UI, then reload).
-   A model that was small, has served requests, and becomes `large: true` is freed the same way before the swap,
+   A model that was small, is loaded or loading, and becomes `large: true` is freed the same way before the swap,
    so it cannot stay loaded beside the next large model. A dashboard start of an upstream counts as a running
    request, so retiring that upstream waits for the start to finish.
 5. New or changed models with `start: eager` are started.

@@ -132,12 +132,31 @@ class Upstream:
         try:
             os.killpg(p.pid, signal.SIGTERM)
             await asyncio.wait_for(p.wait(), 20)
+            # the server may be a child that outlives the launcher by a moment (llama-server does): wait for the
+            # whole group, so a replacement at the same address cannot adopt a process that is about to exit
+            await asyncio.wait_for(_group_gone(p.pid), 10)
         except (ProcessLookupError, asyncio.TimeoutError):
             try:
                 os.killpg(p.pid, signal.SIGKILL)
             except ProcessLookupError:
-                pass
+                return
+            try:
+                await asyncio.wait_for(_group_gone(p.pid), 5)
+            except asyncio.TimeoutError:
+                log.warning("upstream %s: process group %s still present after SIGKILL", self.key, p.pid)
 
     async def close(self) -> None:
         await self.stop()
         await self.client.aclose()
+
+
+async def _group_gone(pgid: int) -> None:
+    """Return once no process is left in process group `pgid`."""
+    while True:
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return
+        except PermissionError:            # a member we may not signal still exists
+            pass
+        await asyncio.sleep(0.05)

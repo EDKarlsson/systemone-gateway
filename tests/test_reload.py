@@ -435,6 +435,7 @@ async def test_reload_waits_for_an_admin_start_of_an_upstream_it_retires(tmp_pat
             write(f, {"a": {"backend": "mock"}})
             r = await c.act("/admin/api/reload")
             assert r.status_code == 200 and r.json()["upstreams"]["removed"] == ["u"]
+            assert r.json()["upstreams"]["stopped"] == ["u"]           # the process that start launched
             assert (await start).status_code == 200                   # finished, not cut off with a 500
             assert up.proc is None and up.retired
 
@@ -525,3 +526,85 @@ def test_turning_body_capture_off_drops_kept_bodies():
     r.set_keep_bodies(False)
     r.set_keep_bodies(True)
     assert r.list()[0]["body"] is None
+
+
+async def test_model_that_becomes_large_mid_first_load_is_freed(tmp_path):
+    """A small model still loading for its first request (status "starting") when it becomes large is freed too;
+    _free drains that request first, so the load cannot finish untracked after the swap."""
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    ups = {"r": {"base_url": f"http://127.0.0.1:{port}", "unload_path": "/models/unload"}}
+    write(f, {"a": {"backend": "systemone_http", "upstream": "r"}}, ups)
+    p = await asyncio.create_subprocess_exec(sys.executable, FAKE, str(port))
+    try:
+        for _ in range(50):
+            try:
+                httpx.get(f"http://127.0.0.1:{port}/v1/models")
+                break
+            except httpx.HTTPError:
+                await asyncio.sleep(0.1)
+        app = app_from(f)
+        async with app.router.lifespan_context(app):
+            async with Client(app) as c:
+                app.state.registry["a"].status = "starting"
+                write(f, {"a": {"backend": "systemone_http", "upstream": "r", "large": True}}, ups)
+                assert (await c.act("/admin/api/reload")).status_code == 200
+                assert httpx.get(f"http://127.0.0.1:{port}/unloaded").json() == {"unloaded": ["a"]}
+    finally:
+        p.terminate()
+        await p.wait()
+
+
+def test_same_address_ignores_host_case_and_default_port():
+    from systemone_gateway.reload import _same_address
+    assert _same_address("http://LOCALHOST:8701", "http://localhost:8701/")
+    assert _same_address("http://127.0.0.1", "http://127.0.0.1:80")
+    assert not _same_address("http://127.0.0.1:8701", "http://127.0.0.1:8702")
+    assert not _same_address("http://127.0.0.1:443", "https://127.0.0.1")
+
+
+async def test_stop_waits_for_children_that_outlive_the_launcher(tmp_path):
+    """The launcher exits on SIGTERM at once; its child (the real server, as with llama-server) takes a moment.
+    stop() returns only once the whole process group is gone."""
+    from systemone_gateway.backends.upstream import Upstream
+    from systemone_gateway.config import UpstreamConfig
+    pidfile = tmp_path / "child.pid"
+    child = ("import signal,time\n"
+             "signal.signal(signal.SIGTERM, lambda *a: (time.sleep(0.8), exit(0)))\n"
+             "time.sleep(60)\n")
+    launcher = ("import subprocess,sys,time\n"
+                f"c = subprocess.Popen([sys.executable, '-c', {child!r}])\n"
+                f"open({str(pidfile)!r}, 'w').write(str(c.pid))\n"
+                "time.sleep(60)\n")
+    port = free_port()
+    up = Upstream("u", UpstreamConfig(base_url=f"http://127.0.0.1:{port}",
+                                      launch={"command": [sys.executable, "-c", launcher]}), log_dir=None)
+    up.proc = await asyncio.create_subprocess_exec(sys.executable, "-c", launcher, start_new_session=True)
+    for _ in range(100):
+        if pidfile.exists() and pidfile.read_text():
+            break
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(0.2)                              # let the child install its handler
+    cpid = int(pidfile.read_text())
+    await up.close()
+    with pytest.raises(ProcessLookupError):
+        os.kill(cpid, 0)
+
+
+async def test_unexpected_error_in_a_sighup_reload_is_logged(tmp_path, monkeypatch, caplog):
+    import systemone_gateway.reload as reload_mod
+    f = tmp_path / "models.yaml"
+    write(f, {"m": {"backend": "mock"}})
+    app = app_from(f)
+
+    async def boom(app):
+        raise PermissionError("cannot open log")
+    async with app.router.lifespan_context(app):
+        monkeypatch.setattr(reload_mod, "reload", boom)
+        with caplog.at_level("ERROR"):
+            os.kill(os.getpid(), signal.SIGHUP)
+            for _ in range(50):
+                if not app.state.sighup_tasks and "SIGHUP failed" in caplog.text:
+                    break
+                await asyncio.sleep(0.02)
+        assert "config reload on SIGHUP failed" in caplog.text

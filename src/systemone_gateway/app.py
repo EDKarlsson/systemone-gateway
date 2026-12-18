@@ -155,6 +155,8 @@ def _on_sighup(app: FastAPI) -> bool:
             await reload.reload(app)        # logs its own outcome
         except reload.ReloadError:
             pass
+        except Exception:                   # anything else would only reach stderr from this background task
+            log.exception("config reload on SIGHUP failed")
 
     def handle():
         t = asyncio.ensure_future(run())

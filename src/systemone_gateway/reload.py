@@ -16,6 +16,7 @@ differ in the file so the caller knows a restart is needed.
 """
 import asyncio
 
+import httpx
 import yaml
 
 from . import backends
@@ -74,7 +75,7 @@ async def _apply(app, new: Config) -> dict:
     done = {}
     for u in retired.values():
         for n in new_ups.values():
-            if n.base_url != u.base_url or any(n is o for o in upstreams.values()):
+            if not _same_address(n.base_url, u.base_url) or any(n is o for o in upstreams.values()):
                 continue
             if u.cfg.launch is not None:
                 n.after_retired.append(done.setdefault(u, asyncio.Event()))
@@ -95,7 +96,7 @@ async def _apply(app, new: Config) -> dict:
         # A model that was small and becomes large may be loaded already, outside the rule's bookkeeping: free it
         # now, or the next large model would load beside it.
         for n in sorted(n for n, m in new.models.items() if m.large and n in registry and not registry[n].cfg.large
-                        and registry[n].status == "ready"):
+                        and registry[n].status in ("ready", "starting")):   # _free drains a first load
             res = await gate._free(n, None, "config reload: now large")
             await _refuse_unless_freed(res, f"{n}, which became large,", new_ups, upstreams)
             log.info("config reload: %s became large; freed it (%s)", n, res["how"])
@@ -111,9 +112,13 @@ async def _apply(app, new: Config) -> dict:
             setattr(cfg.server, k, getattr(new.server, k))
         app.state.recent.set_keep_bodies(cfg.server.keep_request_bodies)
 
-    async def retire(u):
+    stopped_now = set(stopped)
+
+    async def retire(k, u):
         try:
             await gate._drain(u)               # running requests on it finish first
+            if u.proc is not None:             # also one an admin start launched while the reload waited
+                stopped_now.add(k)
             await u.close()                    # stops its process group if the gateway launched it
             gate.forget(u)                     # the gate keeps no reference to it
         finally:
@@ -121,7 +126,7 @@ async def _apply(app, new: Config) -> dict:
                 done[u].set()
     # Each retirement runs as its own task, tracked on app.state so shutdown waits for it, and shielded so that a
     # cancelled reload cannot leave a launched process behind.
-    tasks = [asyncio.ensure_future(retire(u)) for u in retired.values()]
+    tasks = [asyncio.ensure_future(retire(k, u)) for k, u in retired.items()]
     app.state.retiring.update(tasks)
     for t in tasks:
         t.add_done_callback(app.state.retiring.discard)
@@ -137,6 +142,7 @@ async def _apply(app, new: Config) -> dict:
                 pass                           # reported by /v1/models; retried on the next request
     if getattr(app.state, "status", None) is not None:
         app.state.status.invalidate()
+    stopped = sorted(stopped_now)
 
     restart = sorted(k for k in type(new.server).model_fields
                      if k not in RELOADABLE_SERVER and getattr(new.server, k) != getattr(cfg.server, k))
@@ -166,6 +172,14 @@ async def _refuse_unless_freed(res: dict, what: str, new_ups: dict, running: dic
     detail = f"could not unload {what} ({why}); running config unchanged"
     log.warning("config reload refused: %s", detail)
     raise ReloadError(status, detail)
+
+
+def _same_address(a: str, b: str) -> bool:
+    """Whether two base URLs reach the same server: scheme, host (case-insensitive) and port, default port filled in."""
+    ua, ub = httpx.URL(a), httpx.URL(b)
+    default = {"http": 80, "https": 443}
+    return ((ua.scheme, ua.host.lower(), ua.port or default.get(ua.scheme))
+            == (ub.scheme, ub.host.lower(), ub.port or default.get(ub.scheme)))
 
 
 def _reconcile(new_reg: dict, old_reg: dict, old_ups: dict) -> None:
