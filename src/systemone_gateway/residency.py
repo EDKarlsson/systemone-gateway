@@ -18,7 +18,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 
-from .backends import Backend, Upstream
+from .backends import Backend, BackendUnavailable, Upstream
 from .backends.systemone_http import SystemOneHTTPBackend
 from .logs import log
 
@@ -81,6 +81,11 @@ class LargeModelGate:
                 self._leave(key)
             return
         async with self._switch:
+            if self.registry.get(name) is not b:
+                # a config reload replaced or removed this model while the request waited for the lock: it must
+                # not start the old backend or be recorded as resident (SPEC 3.5)
+                raise BackendUnavailable(f"model {name!r} was changed by a config reload while this request "
+                                         "waited; retry")
             prev = self.resident
             if prev is not None and prev != name:
                 await self._evict(prev, for_model=name)

@@ -11,6 +11,7 @@ import yaml
 from test_control import Client
 from test_gateway import FAKE, REQ, free_port
 from systemone_gateway.app import create_app
+from systemone_gateway.backends import build_all
 from systemone_gateway.config import load
 
 
@@ -213,3 +214,25 @@ async def test_sighup_reloads(tmp_path):
                 break
             await asyncio.sleep(0.02)
         assert list(app.state.registry) == ["b"]
+
+
+async def test_large_request_queued_across_a_reload_is_refused(tmp_path):
+    """A large-model request waiting for the switch lock when a reload replaces its model gets 503; it must not
+    start the old backend or mark the model resident."""
+    f = tmp_path / "models.yaml"
+    write(f, {"big": {"backend": "mock", "large": True}})
+    app = app_from(f)
+    gate = app.state.gate
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            async with gate._switch:                  # stands in for a reload that holds the lock
+                queued = asyncio.create_task(ask(c, "big"))
+                await asyncio.sleep(0.1)
+                write(f, {"big": {"backend": "mock", "large": True, "description": "edited"}})
+                new_reg, _ = build_all(load(f))
+                app.state.registry["big"] = new_reg["big"]
+            r = await queued
+            assert r.status_code == 503 and "config reload" in r.text
+            assert gate.resident is None
+            assert (await ask(c, "big")).status_code == 200       # the next request uses the new backend
+            assert gate.resident == "big"
