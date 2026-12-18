@@ -63,6 +63,14 @@ async def _apply(app, new: Config) -> dict:
     ups_removed = sorted(set(upstreams) - set(new_ups))
     ups_changed = sorted(k for k in retired if k in new_ups)
     stopped = sorted(k for k, u in retired.items() if u.proc is not None)   # launched by the gateway
+    # A new upstream at the address of one being retired waits until that one is stopped, so its first ensure()
+    # does not take the old process (still answering health checks while it drains) for its own.
+    done = {}
+    for u in retired.values():
+        for n in new_ups.values():
+            if n.base_url == u.base_url and all(n is not o for o in upstreams.values()):
+                n.after_retired = done.setdefault(u, asyncio.Event())
+
     freed = None
 
     async with gate._switch:
@@ -83,8 +91,12 @@ async def _apply(app, new: Config) -> dict:
         app.state.recent.keep_bodies = cfg.server.keep_request_bodies
 
     async def retire(u):
-        await gate._drain(u)                   # running requests on it finish first
-        await u.close()                        # stops its process group if the gateway launched it
+        try:
+            await gate._drain(u)               # running requests on it finish first
+            await u.close()                    # stops its process group if the gateway launched it
+        finally:
+            if u in done:
+                done[u].set()
     await asyncio.gather(*(retire(u) for u in retired.values()))
 
     for name in added + changed:

@@ -236,3 +236,36 @@ async def test_large_request_queued_across_a_reload_is_refused(tmp_path):
             assert gate.resident is None
             assert (await ask(c, "big")).status_code == 200       # the next request uses the new backend
             assert gate.resident == "big"
+
+
+async def test_replacement_at_same_address_waits_for_the_old_process_to_stop(tmp_path):
+    """A changed upstream keeps its address: while the old process drains a running request, a new request must
+    not adopt it (it is about to be stopped). It waits, then the replacement launches its own process."""
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    write(f, {"m": {"backend": "systemone_http", "upstream": "u"}}, {"u": launched(port)})
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            assert (await ask(c, "m")).status_code == 200
+            old = app.state.upstreams["u"]
+            old_proc = old.proc
+            slow = asyncio.create_task(ask(c, "m", state="sleep:1.5"))
+            for _ in range(100):
+                if app.state.gate.busy(old):
+                    break
+                await asyncio.sleep(0.05)
+            write(f, {"m": {"backend": "systemone_http", "upstream": "u"}},
+                  {"u": {**launched(port), "health_path": "/health"}})
+            reload = asyncio.create_task(c.act("/admin/api/reload"))
+            for _ in range(100):
+                if app.state.upstreams["u"] is not old:
+                    break
+                await asyncio.sleep(0.02)
+            new = app.state.upstreams["u"]
+            assert new is not old and not slow.done()
+            r = await ask(c, "m")                     # waits for the old process to be stopped, then launches
+            assert r.status_code == 200
+            assert (await slow).status_code == 200 and (await reload).status_code == 200
+            assert old_proc.returncode is not None
+            assert new.proc is not None and new.proc.pid != old_proc.pid and new.proc.returncode is None

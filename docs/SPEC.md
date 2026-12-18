@@ -289,6 +289,9 @@ handler itself; the outcome of a SIGHUP reload is in `gateway.log`.
 4. Upstreams that were removed, or whose settings changed, are retired: they never launch again (a request that
    picked one up before the swap gets 503), each waits for its running requests to finish, and then it is closed.
    One the gateway launched is stopped with its process group; one started by hand is left running.
+   A new upstream at the same `base_url` waits until the retired one is stopped before its first health check,
+   so it never adopts a process that is about to stop. A large-model request that was waiting for the lock when
+   its model was replaced or removed gets 503 instead of starting the old backend.
 5. New or changed models with `start: eager` are started.
 
 A reload applies `models`, `upstreams`, `server.default_model` and `server.keep_request_bodies`. The other server

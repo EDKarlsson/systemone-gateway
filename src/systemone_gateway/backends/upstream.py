@@ -29,6 +29,9 @@ class Upstream:
         self.last_health: tuple[float, bool] | None = None    # (unix time, answered 200), for the dashboard
         self.last_auth_error: int | None = None                # 401/403 from the health check: running, token wrong
         self.retired = False                  # set when a config reload removes or replaces this upstream
+        # Set by a reload when a retired upstream at the same base_url is still draining: ensure() waits for it,
+        # so this one never adopts a process that is about to be stopped.
+        self.after_retired: asyncio.Event | None = None
         self._lock = asyncio.Lock()
 
     async def _healthy(self) -> bool:
@@ -42,6 +45,8 @@ class Upstream:
         return ok
 
     async def ensure(self) -> None:
+        if self.after_retired is not None:
+            await self.after_retired.wait()
         async with self._lock:
             if self.retired:                   # a request that began before a reload must not relaunch it
                 raise BackendUnavailable("this upstream was removed or changed by a config reload; retry")
