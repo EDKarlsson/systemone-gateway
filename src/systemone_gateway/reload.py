@@ -72,16 +72,16 @@ async def _apply(app, new: Config) -> dict:
     # does not take the old process (still answering health checks while it drains) for its own.
     # Only a retired upstream with a launch block can own a process; one started by hand is never stopped, so
     # its replacement need not wait.
-    done = {}
-    for u in retired.values():
-        for n in new_ups.values():
-            if not _same_address(n.base_url, u.base_url) or any(n is o for o in upstreams.values()):
-                continue
-            if u.cfg.launch is not None:
-                n.after_retired.append(done.setdefault(u, asyncio.Event()))
-            # If u itself still waits on an older retirement at this address (a cancelled reload left it
-            # draining), the new upstream waits on that too, so successive reloads cannot skip the drain.
-            n.after_retired.extend(e for e in u.after_retired if not e.is_set() and e not in n.after_retired)
+    # Retirements still running from earlier reloads (one that was cancelled, or that removed an address this one
+    # adds back) count too, so the barrier is kept by address, not by which upstream replaced which.
+    pending = app.state.retire_barriers
+    pending[:] = [(url, e) for url, e in pending if not e.is_set()]
+    done = {u: asyncio.Event() for u in retired.values() if u.cfg.launch is not None}
+    barriers = pending + [(u.base_url, e) for u, e in done.items()]
+    for n in new_ups.values():
+        if any(n is o for o in upstreams.values()):
+            continue
+        n.after_retired.extend(e for url, e in barriers if _same_address(n.base_url, url))
 
     freed = None
 
@@ -102,7 +102,7 @@ async def _apply(app, new: Config) -> dict:
             for n in sorted(promoted):
                 # a request already running for it (perhaps its first load) finishes first; new ones are held
                 await gate._drain(gate._key(n))
-                if registry[n].status not in ("ready", "starting"):
+                if registry[n].status == "stopped":   # "error" may still hold memory (a timeout, say)
                     continue
                 res = await gate._free(n, None, "config reload: now large")
                 await _refuse_unless_freed(res, f"{n}, which became large,", new_ups, upstreams)
@@ -118,6 +118,7 @@ async def _apply(app, new: Config) -> dict:
             for k in RELOADABLE_SERVER:
                 setattr(cfg.server, k, getattr(new.server, k))
             app.state.recent.set_keep_bodies(cfg.server.keep_request_bodies)
+            pending.extend((u.base_url, e) for u, e in done.items())
 
     stopped_now = set(stopped)
 

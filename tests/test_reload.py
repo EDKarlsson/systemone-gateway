@@ -690,3 +690,61 @@ async def test_first_load_running_when_a_model_becomes_large_is_drained_first(tm
     finally:
         p.terminate()
         await p.wait()
+
+
+async def test_readded_address_waits_for_a_removal_left_draining_by_a_cancelled_reload(tmp_path):
+    """Reload 1 removes launched upstream A and is cancelled while A drains; reload 2 adds an upstream at A's address
+    back. The new one must wait for A to be stopped, not adopt A's process."""
+    from systemone_gateway.reload import reload as do_reload
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    write(f, {"m": {"backend": "systemone_http", "upstream": "u"}}, {"u": launched(port)})
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            assert (await ask(c, "m")).status_code == 200
+            a = app.state.upstreams["u"]
+            a_proc = a.proc
+            slow = asyncio.create_task(ask(c, "m", state="sleep:1.5"))
+            for _ in range(100):
+                if app.state.gate.busy(a):
+                    break
+                await asyncio.sleep(0.05)
+            write(f, {"x": {"backend": "mock"}})
+            first = asyncio.create_task(do_reload(app))
+            for _ in range(100):
+                if "u" not in app.state.upstreams:
+                    break
+                await asyncio.sleep(0.02)
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            write(f, {"m": {"backend": "systemone_http", "upstream": "v"}}, {"v": launched(port)})
+            await do_reload(app)
+            v = app.state.upstreams["v"]
+            assert (await ask(c, "m")).status_code == 200      # waits for A to stop, then launches its own
+            assert (await slow).status_code == 200
+            assert a_proc.returncode is not None
+            assert v.proc is not None and v.proc.pid != a_proc.pid and v.proc.returncode is None
+
+
+async def test_errored_model_that_becomes_large_is_freed(tmp_path):
+    """A model whose last request failed (status "error", e.g. a timeout) may still hold memory: promoting it frees
+    it like a ready one."""
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    ups = {"r": {"base_url": f"http://127.0.0.1:{port}", "unload_path": "/models/unload"}}
+    write(f, {"a": {"backend": "systemone_http", "upstream": "r"}}, ups)
+    p = await hand_started(port)
+    try:
+        app = app_from(f)
+        async with app.router.lifespan_context(app):
+            async with Client(app) as c:
+                assert (await ask(c, "a")).status_code == 200
+                app.state.registry["a"].status = "error"
+                write(f, {"a": {"backend": "systemone_http", "upstream": "r", "large": True}}, ups)
+                assert (await c.act("/admin/api/reload")).status_code == 200
+                assert httpx.get(f"http://127.0.0.1:{port}/unloaded").json() == {"unloaded": ["a"]}
+    finally:
+        p.terminate()
+        await p.wait()

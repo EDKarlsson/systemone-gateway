@@ -318,12 +318,13 @@ handler itself; the outcome of a SIGHUP reload is in `gateway.log`.
    A new upstream at the same address (scheme, host in any case, and port, with the default port filled in) as a retired one with a `launch` block waits until every such retired
    upstream is stopped before its first health check, so it never adopts a process that is about to stop; a
    retired upstream started by hand is never stopped, so its replacement does not wait. Retirement keeps running
-   if the reload is cancelled, and shutdown waits for it; a later reload's replacement still waits for it. A large-model request that was waiting for the lock when
+   if the reload is cancelled, and shutdown waits for it; an upstream that a later reload adds at that address
+   still waits for it. A large-model request that was waiting for the lock when
    its model was replaced or removed gets 503 instead of starting the old backend.
    If the resident large model cannot be unloaded, the reload is refused and nothing changes, so the gateway
    never loses track of a model that is still in memory: 502 when the upstream refuses or cannot be reached, 409
    when it has no `unload_path` and was started by hand (unload it in that server's UI, then reload).
-   A model that was small, is loaded or loading, and becomes `large: true` is freed the same way before the swap,
+   A model that was small, is not known to be stopped (ready, loading, or in error), and becomes `large: true` is freed the same way before the swap,
    so it cannot stay loaded beside the next large model. Requests already running for such a model (a first load included) finish first;
    new requests for it wait while it is freed and then get 503
    (retry on the new config), so none can load it again on the small-model path in between. A dashboard start of an upstream counts as a running

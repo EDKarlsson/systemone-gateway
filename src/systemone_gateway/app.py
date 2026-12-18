@@ -66,6 +66,7 @@ def create_app(cfg: Config, api_key: str | None = None, config_path: str | None 
     # below and in admin.py sees the new config through the same objects.
     app.state.cfg, app.state.config_path, app.state.reload_lock = cfg, config_path, asyncio.Lock()
     app.state.retiring = set()             # retirement tasks of reloads (reload.py), awaited on shutdown
+    app.state.retire_barriers = []         # (base_url, event set once that retired upstream is stopped)
     app.state.recent = recent = RecentRequests(keep_bodies=cfg.server.keep_request_bodies)
     admin.install(app, cfg, api_key)       # registered first, so the request logger below wraps it
 
