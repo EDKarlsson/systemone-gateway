@@ -73,11 +73,14 @@ async def _apply(app, new: Config) -> dict:
     # its replacement need not wait.
     done = {}
     for u in retired.values():
-        if u.cfg.launch is None:
-            continue
         for n in new_ups.values():
-            if n.base_url == u.base_url and all(n is not o for o in upstreams.values()):
+            if n.base_url != u.base_url or any(n is o for o in upstreams.values()):
+                continue
+            if u.cfg.launch is not None:
                 n.after_retired.append(done.setdefault(u, asyncio.Event()))
+            # If u itself still waits on an older retirement at this address (a cancelled reload left it
+            # draining), the new upstream waits on that too, so successive reloads cannot skip the drain.
+            n.after_retired.extend(e for e in u.after_retired if not e.is_set() and e not in n.after_retired)
 
     freed = None
 

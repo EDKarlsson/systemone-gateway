@@ -271,6 +271,45 @@ async def test_replacement_at_same_address_waits_for_the_old_process_to_stop(tmp
             assert new.proc is not None and new.proc.pid != old_proc.pid and new.proc.returncode is None
 
 
+async def test_second_reload_waits_for_a_drain_left_by_a_cancelled_reload(tmp_path):
+    """Reload 1 replaces A with B and is cancelled while A drains a request; reload 2 replaces B with C. C must
+    still wait for A to be stopped, not adopt A's process (which would then be stopped under C's requests)."""
+    from systemone_gateway.reload import reload as do_reload
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    write(f, {"m": {"backend": "systemone_http", "upstream": "u"}}, {"u": launched(port)})
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            assert (await ask(c, "m")).status_code == 200
+            a = app.state.upstreams["u"]
+            a_proc = a.proc
+            slow = asyncio.create_task(ask(c, "m", state="sleep:1.5"))
+            for _ in range(100):
+                if app.state.gate.busy(a):
+                    break
+                await asyncio.sleep(0.05)
+            write(f, {"m": {"backend": "systemone_http", "upstream": "u"}},
+                  {"u": {**launched(port), "health_path": "/health"}})
+            first = asyncio.create_task(do_reload(app))
+            for _ in range(100):
+                if app.state.upstreams["u"] is not a:
+                    break
+                await asyncio.sleep(0.02)
+            assert app.state.upstreams["u"] is not a
+            first.cancel()                            # A keeps draining in its shielded retirement task
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            write(f, {"m": {"backend": "systemone_http", "upstream": "u"}},
+                  {"u": {**launched(port), "health_path": "/health", "request_timeout_s": 301}})
+            await do_reload(app)
+            cu = app.state.upstreams["u"]
+            r = await ask(c, "m")                     # waits for A to be stopped, then launches its own process
+            assert r.status_code == 200 and (await slow).status_code == 200
+            assert a_proc.returncode is not None
+            assert cu.proc is not None and cu.proc.pid != a_proc.pid and cu.proc.returncode is None
+
+
 async def test_reload_refused_when_the_resident_large_model_cannot_be_unloaded(tmp_path):
     port = free_port()
     f = tmp_path / "models.yaml"
