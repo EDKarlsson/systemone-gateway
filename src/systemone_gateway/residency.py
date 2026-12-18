@@ -13,12 +13,13 @@ This sits above llama-server's own limits (--models-max, --models-memory-margin)
 one router process. Large models on the same upstream with no unload_path are left to that upstream.
 """
 import asyncio
+import contextlib
 from urllib.parse import quote
 from contextlib import asynccontextmanager
 
 import httpx
 
-from .backends import Backend, Upstream
+from .backends import Backend, BackendUnavailable, Upstream
 from .backends.systemone_http import SystemOneHTTPBackend
 from .logs import log
 
@@ -40,13 +41,16 @@ class LargeModelGate:
         self.registry, self.upstreams = registry, upstreams
         self.resident: str | None = None          # the large model that was last made resident
         self._switch = asyncio.Lock()
-        self._busy: dict[str, int] = {}           # running requests per upstream key (or model name for others)
-        self._idle: dict[str, asyncio.Event] = {}
+        self._held: set[str] = set()              # small models a reload is making large (see holding())
+        # Running requests per Upstream object (or "model:<name>" for other backends). Keyed by the object, not
+        # its config key, so that after a reload an upstream being retired drains apart from its replacement.
+        self._busy: dict[object, int] = {}
+        self._idle: dict[object, asyncio.Event] = {}
         self.last_eviction: dict | None = None    # for /v1/models and tests
 
-    def _key(self, name: str) -> str:
+    def _key(self, name: str) -> object:
         b = self.registry[name]
-        return b.upstream.key if isinstance(b, SystemOneHTTPBackend) else f"model:{name}"
+        return b.upstream if isinstance(b, SystemOneHTTPBackend) else f"model:{name}"
 
     def _enter(self, key: str) -> None:
         self._busy[key] = self._busy.get(key, 0) + 1
@@ -57,9 +61,19 @@ class LargeModelGate:
         if self._busy[key] == 0:
             self._idle[key].set()
 
-    async def _drain(self, key: str) -> None:
+    def busy(self, key: object) -> int:
+        """Requests running on an Upstream object (or "model:<name>")."""
+        return self._busy.get(key, 0)
+
+    def forget(self, key: object) -> None:
+        """Drop the bookkeeping for an upstream a reload retired, once it has drained (no requests left)."""
+        if not self._busy.get(key):
+            self._busy.pop(key, None)
+            self._idle.pop(key, None)
+
+    async def _drain(self, key: object) -> None:
         if self._busy.get(key, 0):
-            log.info("large-model rule: waiting for %d running request(s) on %s", self._busy[key], key)
+            log.info("waiting for %d running request(s) on %s", self._busy[key], getattr(key, "key", key))
             await self._idle[key].wait()
 
     @asynccontextmanager
@@ -67,6 +81,13 @@ class LargeModelGate:
         """Hold this around start() and decide() for model `name`."""
         b = self.registry[name]
         key = self._key(name)
+        if not b.cfg.large and name in self._held:
+            # a reload is freeing this model as it becomes large: wait for it, then go by what it decided
+            async with self._switch:
+                pass
+            if self.registry.get(name) is not b:
+                raise BackendUnavailable(f"model {name!r} was changed by a config reload while this request "
+                                         "waited; retry")
         if not b.cfg.large:
             self._enter(key)
             try:
@@ -75,6 +96,11 @@ class LargeModelGate:
                 self._leave(key)
             return
         async with self._switch:
+            if self.registry.get(name) is not b:
+                # a config reload replaced or removed this model while the request waited for the lock: it must
+                # not start the old backend or be recorded as resident (SPEC 3.5)
+                raise BackendUnavailable(f"model {name!r} was changed by a config reload while this request "
+                                         "waited; retry")
             prev = self.resident
             if prev is not None and prev != name:
                 await self._evict(prev, for_model=name)
@@ -91,15 +117,24 @@ class LargeModelGate:
         finally:
             self._leave(key)
 
+    @contextlib.contextmanager
+    def holding(self, names):
+        """While held (with self._switch), new small-model requests for `names` wait instead of starting."""
+        self._held |= set(names)
+        try:
+            yield
+        finally:
+            self._held -= set(names)
+
     async def _evict(self, name: str, for_model: str) -> None:
         self.last_eviction = await self._free(name, for_model)
 
-    async def _free(self, name: str, for_model: str | None) -> dict:
+    async def _free(self, name: str, for_model: str | None, reason: str = "dashboard") -> dict:
         """Free model `name`'s memory (steps 1 to 3 in the module docstring). Call with self._switch held.
-        for_model None: an explicit unload from the dashboard."""
+        for_model None: an explicit unload, from the dashboard or a config reload (`reason`)."""
         b = self.registry[name]
         key = self._key(name)
-        why_for = f" to make room for {for_model}" if for_model else " (dashboard)"
+        why_for = f" to make room for {for_model}" if for_model else f" ({reason})"
         res = {"model": name, "for": for_model} if for_model else {"model": name}
         if not isinstance(b, SystemOneHTTPBackend):
             await b.stop()
@@ -172,6 +207,8 @@ class LargeModelGate:
 
     async def unload(self, name: str) -> dict:
         async with self._switch:
+            if name not in self.registry:          # a config reload removed it while this waited for the lock
+                raise ControlError(404, f"unknown model {name!r} (removed by a config reload)")
             res = await self._free(name, None)
             if res["how"] in FREED and self.resident == name:
                 self.resident = None
@@ -187,7 +224,11 @@ class LargeModelGate:
         up = self.upstreams[key]
         if up.cfg.launch is None:
             raise ControlError(409, f"upstream {key} has no launch command; start it yourself")
-        await up.ensure()                         # BackendUnavailable propagates (503)
+        self._enter(up)                           # counted like a request, so a reload retiring it waits for it
+        try:
+            await up.ensure()                     # BackendUnavailable propagates (503)
+        finally:
+            self._leave(up)
         return {"upstream": key, "how": "started", "pid": up.proc.pid if up.proc else None}
 
     async def stop_upstream(self, key: str) -> dict:
@@ -196,7 +237,9 @@ class LargeModelGate:
             raise ControlError(409, f"upstream {key} is not running under the gateway (the gateway did not start it, "
                                     "or it is already stopped), so there is nothing for it to stop")
         async with self._switch:
-            await self._drain(key)
+            if self.upstreams.get(key) is not up:  # a config reload retired it while this waited; it stops it
+                raise ControlError(409, f"upstream {key} was changed or removed by a config reload; retry")
+            await self._drain(up)
             await self._stop_upstream(up)
         return {"upstream": key, "how": "stopped"}
 

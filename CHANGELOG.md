@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Reload `models.yaml` without a restart (#22): `POST /admin/api/reload`, a Reload button on the Config page, or
+  `SIGHUP`. A file that does not load or validate changes nothing (422 with the error). Unchanged upstreams keep
+  their processes; removed or changed upstreams the gateway launched are stopped after their running requests
+  finish; a removed resident large model is freed first. Applies models, upstreams, `server.default_model` and
+  `server.keep_request_bodies`; other server settings are reported under `restart_needed` (SPEC 3.5).
 - Runtimes: an upstream can name how it is served (`runtime: knowline`, `model: PelaAI/KnowLine-31B-Gen2`) instead of
   spelling out its launch command, health path and unload path. Built in: `unsloth`, `omlx`, `llama-router`,
   `knowline`, `glide`, `kev` and `wrap`; packages can add more through the `systemone_gateway.runtimes` entry point

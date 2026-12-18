@@ -104,6 +104,21 @@ def mount(app: FastAPI, cfg: Config, guard) -> None:
         resp.headers["HX-Trigger"] = "status-changed"   # Overview refreshes its live tables at once
         return resp
 
+    @app.post("/ui/actions/reload", response_class=HTMLResponse, include_in_schema=False)
+    async def ui_reload(request: Request):
+        """The Config page's Reload button (SPEC 3.5). The guard has already checked the POST."""
+        from ..reload import ReloadError, reload
+        try:
+            r = await reload(app)
+        except ReloadError as e:
+            ok, text = False, e.detail
+        else:
+            ok, text = True, _reload_text(r)
+        resp = templates.TemplateResponse(request, "action_result.html", {
+            "ok": ok, "verb": "Reload", "target": "models.yaml", "text": text})
+        resp.headers["HX-Trigger"] = "status-changed"
+        return resp
+
     @app.get("/ui/partials/requests", response_class=HTMLResponse, include_in_schema=False)
     async def ui_requests(request: Request):
         """The Overview's recent requests and per-model latency, polled by htmx."""
@@ -120,3 +135,14 @@ def mount(app: FastAPI, cfg: Config, guard) -> None:
             return HTMLResponse("Sign in again to see live state.", 401)
         return templates.TemplateResponse(request, "status.html", {"s": await app.state.status.read(),
                                                                    "now": time.time()})
+
+
+def _reload_text(r: dict) -> str:
+    m, u = r["models"], r["upstreams"]
+    parts = [f"{label} {', '.join(m[k])}" for k, label in
+             (("added", "added"), ("removed", "removed"), ("changed", "changed")) if m[k]]
+    if u["stopped"]:
+        parts.append(f"stopped upstream {', '.join(u['stopped'])}")
+    if r["restart_needed"]:
+        parts.append(f"restart to apply server.{', server.'.join(r['restart_needed'])}")
+    return "; ".join(parts) or "no changes"

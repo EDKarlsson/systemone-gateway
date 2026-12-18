@@ -225,6 +225,15 @@ def install(app: FastAPI, cfg: Config, api_key: str | None) -> None:
         status, body = await control(app, "upstream", key, action)
         return JSONResponse(body, status)
 
+    @api.post("/reload")
+    async def reload_config():
+        """Load models.yaml again and apply it without a restart (SPEC 3.5). A bad file changes nothing: 422."""
+        from .reload import ReloadError, reload
+        try:
+            return await reload(app)
+        except ReloadError as e:
+            return JSONResponse({"detail": e.detail}, e.status)
+
     @api.get("/requests")
     async def requests(model: str | None = None, limit: int = Query(100, ge=1, le=500)):
         """Recent /v1/systemone requests (newest first, in memory) and a per-model latency and error summary."""

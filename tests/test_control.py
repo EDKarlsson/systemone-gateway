@@ -163,7 +163,7 @@ async def test_stop_waits_for_running_requests():
         async with Client(app) as c:
             slow = asyncio.create_task(c.c.post("/v1/systemone", json={**REQ, "model": "m", "state": "sleep:1.5"}))
             for _ in range(100):
-                if app.state.gate._busy.get("u"):
+                if app.state.gate.busy(app.state.upstreams["u"]):
                     break
                 await asyncio.sleep(0.05)
             r = await c.act("/admin/api/upstreams/u/stop")
