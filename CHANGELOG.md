@@ -11,6 +11,9 @@
   spelling out its launch command, health path and unload path. Built in: `unsloth`, `omlx`, `llama-router`,
   `knowline`, `glide`, `kev` and `wrap`; packages can add more through the `systemone_gateway.runtimes` entry point
   group. New command `systemone-gateway runtimes`. Existing configs work unchanged.
+- A config where two upstreams share an address and either launches a server is now refused, since the second would
+  send its requests to the first one's process. Every loopback spelling (`localhost`, `127.x`, `::1`) counts as one
+  address, and a model's inline `base_url` counts too. Fix: give each launched upstream its own `port`.
 - `hf://org/name[@revision][/file]` in a launch command or `cwd` is the path in the local Hugging Face cache. Missing
   weights, or a launch folder that does not exist, are now named in the error.
 - `models.example.yaml`: `knowline-31b` is now KnowLine-31B-Gen2 (PelaAI/KnowLine-31B-Gen2, bf16), served by the
