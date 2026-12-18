@@ -88,6 +88,17 @@ async def _apply(app, new: Config) -> dict:
                 raise ReloadError(502, detail)
             gate.resident = None
             log.info("config reload: large model %s was removed or changed; freed it (%s)", r, freed["how"])
+        # A model that was small and becomes large may be loaded already, outside the rule's bookkeeping: free it
+        # now, or the next large model would load beside it.
+        for n in sorted(n for n, m in new.models.items() if m.large and n in registry and not registry[n].cfg.large
+                        and registry[n].status == "ready"):
+            res = await gate._free(n, None, "config reload: now large")
+            if res["how"] == "failed":
+                await _discard(new_ups, upstreams)
+                detail = f"could not unload {n}, which became large ({res['error']}); running config unchanged"
+                log.warning("config reload refused: %s", detail)
+                raise ReloadError(502, detail)
+            log.info("config reload: %s became large; freed it (%s)", n, res["how"])
         for u in retired.values():
             u.retired = True                   # a request that already picked it up gets a 503, not a relaunch
         registry.clear()

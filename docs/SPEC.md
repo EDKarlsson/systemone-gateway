@@ -294,6 +294,9 @@ handler itself; the outcome of a SIGHUP reload is in `gateway.log`.
    its model was replaced or removed gets 503 instead of starting the old backend.
    If the resident large model cannot be unloaded (the upstream refuses or cannot be reached), the reload is
    refused with 502 and nothing changes, so the gateway never loses track of a model that is still in memory.
+   A model that was small, has served requests, and becomes `large: true` is freed the same way before the swap,
+   so it cannot stay loaded beside the next large model. A dashboard start of an upstream counts as a running
+   request, so retiring that upstream waits for the start to finish.
 5. New or changed models with `start: eager` are started.
 
 A reload applies `models`, `upstreams`, `server.default_model` and `server.keep_request_bodies`. The other server

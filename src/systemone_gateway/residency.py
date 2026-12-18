@@ -206,7 +206,11 @@ class LargeModelGate:
         up = self.upstreams[key]
         if up.cfg.launch is None:
             raise ControlError(409, f"upstream {key} has no launch command; start it yourself")
-        await up.ensure()                         # BackendUnavailable propagates (503)
+        self._enter(up)                           # counted like a request, so a reload retiring it waits for it
+        try:
+            await up.ensure()                     # BackendUnavailable propagates (503)
+        finally:
+            self._leave(up)
         return {"upstream": key, "how": "started", "pid": up.proc.pid if up.proc else None}
 
     async def stop_upstream(self, key: str) -> dict:

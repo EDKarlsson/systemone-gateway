@@ -349,3 +349,52 @@ async def test_admin_unload_queued_across_a_reload_that_removes_the_model_is_404
                 del app.state.registry["big"]         # what the reload's swap does to a removed model
             r = await queued
             assert r.status_code == 404 and "config reload" in r.text
+
+
+async def test_loaded_model_that_becomes_large_is_freed(tmp_path):
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    ups = {"r": {"base_url": f"http://127.0.0.1:{port}", "unload_path": "/models/unload"}}
+    write(f, {"a": {"backend": "systemone_http", "upstream": "r"}}, ups)
+    p = await asyncio.create_subprocess_exec(sys.executable, FAKE, str(port))
+    try:
+        for _ in range(50):
+            try:
+                httpx.get(f"http://127.0.0.1:{port}/v1/models")
+                break
+            except httpx.HTTPError:
+                await asyncio.sleep(0.1)
+        app = app_from(f)
+        async with app.router.lifespan_context(app):
+            async with Client(app) as c:
+                assert (await ask(c, "a")).status_code == 200          # loaded while small
+                write(f, {"a": {"backend": "systemone_http", "upstream": "r", "large": True}}, ups)
+                assert (await c.act("/admin/api/reload")).status_code == 200
+                assert httpx.get(f"http://127.0.0.1:{port}/unloaded").json() == {"unloaded": ["a"]}
+                assert app.state.gate.resident is None
+    finally:
+        p.terminate()
+        await p.wait()
+
+
+async def test_reload_waits_for_an_admin_start_of_an_upstream_it_retires(tmp_path):
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    slow = {"base_url": f"http://127.0.0.1:{port}", "launch": {
+        "command": [sys.executable, FAKE, str(port), "--slow-start", "1"], "startup_timeout_s": 20}}
+    write(f, {"m": {"backend": "systemone_http", "upstream": "u"}}, {"u": slow})
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            up = app.state.upstreams["u"]
+            start = asyncio.create_task(c.act("/admin/api/upstreams/u/start"))
+            for _ in range(100):
+                if app.state.gate.busy(up):
+                    break
+                await asyncio.sleep(0.02)
+            assert app.state.gate.busy(up)
+            write(f, {"a": {"backend": "mock"}})
+            r = await c.act("/admin/api/reload")
+            assert r.status_code == 200 and r.json()["upstreams"]["removed"] == ["u"]
+            assert (await start).status_code == 200                   # finished, not cut off with a 500
+            assert up.proc is None and up.retired
