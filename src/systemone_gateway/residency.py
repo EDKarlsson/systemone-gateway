@@ -21,6 +21,7 @@ import httpx
 
 from .backends import Backend, BackendUnavailable, Upstream
 from .backends.systemone_http import SystemOneHTTPBackend
+from .config import _address
 from .logs import log
 
 
@@ -140,8 +141,10 @@ class LargeModelGate:
             await b.stop()
             return {**res, "how": "stopped"}
         up = b.upstream
-        same = (for_model is not None and isinstance(self.registry[for_model], SystemOneHTTPBackend)
-                and self.registry[for_model].upstream is up)
+        other = self.registry.get(for_model) if for_model is not None else None
+        # two upstream keys at one address (only allowed when neither launches) are one server
+        same = isinstance(other, SystemOneHTTPBackend) and (
+            other.upstream is up or _address(other.upstream.base_url) == _address(up.base_url))
         if up.cfg.unload_path:
             await self._drain(key)
             target = b.cfg.upstream_model or name
@@ -224,12 +227,23 @@ class LargeModelGate:
         up = self.upstreams[key]
         if up.cfg.launch is None:
             raise ControlError(409, f"upstream {key} has no launch command; start it yourself")
-        self._enter(up)                           # counted like a request, so a reload retiring it waits for it
-        try:
-            await up.ensure()                     # BackendUnavailable propagates (503)
-        finally:
-            self._leave(up)
-        return {"upstream": key, "how": "started", "pid": up.proc.pid if up.proc else None}
+        served = [n for n, b in self.registry.items() if isinstance(b, SystemOneHTTPBackend) and b.upstream is up]
+        if len(served) == 1:
+            # A server for one model may load it as the process starts (`wrap` does), so starting it is loading
+            # that model: the same path as a request, so a large one frees the resident first and is recorded as
+            # resident, and the model shows as ready (issue #41). A server for several models loads them on
+            # request (a router), where the rule runs per request.
+            b = self.registry[served[0]]
+            async with self.use(served[0]):       # counted like a request, so a reload retiring it waits for it
+                await b.start()                   # BackendUnavailable propagates (503)
+        else:
+            self._enter(up)                       # counted like a request, so a reload retiring it waits for it
+            try:
+                await up.ensure()                 # BackendUnavailable propagates (503)
+            finally:
+                self._leave(up)
+        return {"upstream": key, "how": "started", "pid": up.proc.pid if up.proc else None,
+                "resident": self.resident}
 
     async def stop_upstream(self, key: str) -> dict:
         up = self.upstreams[key]

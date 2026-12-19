@@ -140,6 +140,25 @@ async def test_unload_on_server_started_by_hand_without_unload_path_is_409():
         await hand.wait()
 
 
+async def test_two_upstream_keys_at_one_address_are_one_server_for_the_rule():
+    """Issue #41: two keys for one hand-started server (here 127.0.0.1 and localhost) are the same upstream to the
+    one-large-model rule, as two models on one key are: switching between them is left to that server."""
+    port = free_port()
+    hand = await started_by_hand(port)
+    try:
+        app = app_for({"x": {"base_url": f"http://127.0.0.1:{port}"}, "y": {"base_url": f"http://localhost:{port}"}},
+                      {"big-x": {"backend": "systemone_http", "upstream": "x", "large": True},
+                       "big-y": {"backend": "systemone_http", "upstream": "y", "large": True}})
+        async with app.router.lifespan_context(app):
+            async with Client(app) as c:
+                assert (await c.act("/admin/api/models/big-x/load")).status_code == 200
+                assert (await c.act("/admin/api/models/big-y/load")).status_code == 200
+                assert app.state.gate.last_eviction == {"model": "big-x", "for": "big-y", "how": "left to upstream"}
+    finally:
+        hand.terminate()
+        await hand.wait()
+
+
 async def test_upstream_start_and_stop():
     port = free_port()
     app = app_for({"u": launched(port)}, {"m": {"backend": "systemone_http", "upstream": "u"}})
@@ -154,6 +173,62 @@ async def test_upstream_start_and_stop():
             assert up.proc is None and proc.returncode is not None
             assert app.state.registry["m"].status == "stopped"
             assert (await c.act("/admin/api/upstreams/u/stop")).status_code == 409
+
+
+async def test_starting_a_large_models_upstream_applies_the_one_large_model_rule():
+    """Issue #41: a one-model upstream may load its model as it starts (wrap does), so the dashboard's start frees
+    the resident large model first, records the started one as resident and shows it ready."""
+    pa, pb = free_port(), free_port()
+    app = app_for({"a": launched(pa), "b": launched(pb)}, {
+        "big-a": {"backend": "systemone_http", "upstream": "a", "large": True},
+        "big-b": {"backend": "systemone_http", "upstream": "b", "large": True},
+    })
+    ups, reg, gate = app.state.upstreams, app.state.registry, app.state.gate
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            r = await c.act("/admin/api/upstreams/a/start")
+            assert r.status_code == 200, r.text
+            assert r.json()["resident"] == "big-a" and gate.resident == "big-a"
+            assert reg["big-a"].status == "ready"
+            r = await c.act("/admin/api/upstreams/b/start")
+            assert r.status_code == 200 and r.json()["resident"] == "big-b"
+            assert ups["a"].proc is None and reg["big-a"].status == "stopped"     # freed before b started
+            assert ups["b"].proc.returncode is None and reg["big-b"].status == "ready"
+            assert gate.last_eviction == {"model": "big-a", "for": "big-b", "how": "stopped upstream"}
+            r = await c.act("/admin/api/upstreams/b/stop")
+            assert r.status_code == 200 and gate.resident is None
+
+
+async def test_starting_a_small_models_upstream_leaves_the_resident_alone():
+    pa, pb = free_port(), free_port()
+    app = app_for({"a": launched(pa), "b": launched(pb)}, {
+        "big": {"backend": "systemone_http", "upstream": "a", "large": True},
+        "small": {"backend": "systemone_http", "upstream": "b"},
+    })
+    ups, gate = app.state.upstreams, app.state.gate
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            assert (await c.act("/admin/api/models/big/load")).status_code == 200
+            r = await c.act("/admin/api/upstreams/b/start")
+            assert r.status_code == 200 and r.json()["resident"] == "big"
+            assert ups["a"].proc.returncode is None and app.state.registry["small"].status == "ready"
+
+
+async def test_starting_a_multi_model_upstream_does_not_pick_a_resident():
+    """A server for several models (a router) loads them on request; starting it loads none, so nothing is freed."""
+    pa, pb = free_port(), free_port()
+    app = app_for({"a": launched(pa), "router": launched(pb)}, {
+        "big": {"backend": "systemone_http", "upstream": "a", "large": True},
+        "r1": {"backend": "systemone_http", "upstream": "router", "large": True},
+        "r2": {"backend": "systemone_http", "upstream": "router", "large": True},
+    })
+    ups, gate = app.state.upstreams, app.state.gate
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            assert (await c.act("/admin/api/models/big/load")).status_code == 200
+            r = await c.act("/admin/api/upstreams/router/start")
+            assert r.status_code == 200 and r.json()["resident"] == "big"
+            assert ups["a"].proc.returncode is None and ups["router"].proc.returncode is None
 
 
 async def test_stop_waits_for_running_requests():

@@ -220,7 +220,8 @@ upstream's status and body.
   oMLX also has its own memory guard and idle timeout; the gateway's rule only adds that a large model on oMLX and
   one on another server are not resident together.
 
-  Large models on the same upstream with no `unload_path` are left to that upstream. Requests already running on
+  Large models on the same upstream with no `unload_path` are left to that upstream; two upstream keys at one
+  address (allowed only when neither launches a server) count as the same upstream. Requests already running on
   the upstream being freed finish first; switches are serialised, and small models never wait for one.
   `GET /v1/models` marks large models with `"large": true` and, when any is configured, adds
   `"large_model": {"resident": ..., "last_eviction": ...}`.
@@ -231,6 +232,10 @@ upstream's status and body.
   request). Unload frees one model by steps 1 and 2 above; where neither applies (step 3) it answers 409 rather
   than warning. Stopping an upstream waits for its running requests, stops its process group and marks its models
   stopped; only upstreams the gateway launched can be stopped, and only ones with a `launch` block started.
+  Starting an upstream that serves exactly one model goes through that model's load path without `load_path`: such
+  a server may load its model as it starts (`systemone_gateway.wrap` does), so a large one frees the resident large
+  model first, becomes resident, and its model shows `ready`. Starting an upstream for several models (a router)
+  only starts the server; they load on request, where the rule applies (#41).
 
 ### 3.4 Dashboard and admin API
 
@@ -268,7 +273,7 @@ Every response from these routes carries `X-Frame-Options: DENY`, a CSP with `fr
 | `GET /admin/api/info` | Version, auth mode, server settings, upstreams (no secrets) |
 | `GET /admin/api/status` | Live state: per upstream health, process, and the models it reports loaded; per model the gateway's state and last error; the resident large model. Read only, probes at most every 2 s |
 | `POST /admin/api/models/{name}/load`, `/unload` | Warm or free one model (3.3, dashboard actions). 200 with `how`; 404 unknown model; 409 cannot unload (server started by hand, no `unload_path`); 502 the upstream refused; 503 it could not be reached or started |
-| `POST /admin/api/upstreams/{key}/start`, `/stop` | Start an upstream that has a `launch` block, or stop one the gateway launched (waits for running requests); 409 otherwise |
+| `POST /admin/api/upstreams/{key}/start`, `/stop` | Start an upstream that has a `launch` block (a one-model upstream goes through the large-model rule, 3.3; the answer has `resident`), or stop one the gateway launched (waits for running requests); 409 otherwise |
 | `POST /ui/actions/{models,upstreams}/{target}/{action}` | The same actions for the dashboard's buttons: an HTML result and an `HX-Trigger: status-changed` header that refreshes the Overview |
 | `POST /admin/api/reload` | Load `models.yaml` again and apply it without a restart (3.5). 200 with what changed; 422 with the error when the file does not load or validate (nothing changes); 409 when the gateway was not started from a file |
 | `POST /ui/actions/reload` | The Config page's Reload button: the same, as an HTML result |
@@ -315,7 +320,7 @@ handler itself; the outcome of a SIGHUP reload is in `gateway.log`.
    picked one up before the swap gets 503), each waits for its running requests to finish, and then it is closed.
    One the gateway launched is stopped with its process group, and stopping waits until every process in that
    group has exited, not only the launcher; one started by hand is left running.
-   A new upstream at the same address (scheme, host in any case, and port, with the default port filled in) as a retired one with a `launch` block waits until every such retired
+   A new upstream at the same address (host in any case, every loopback spelling as one host, and port, with the default port filled in) as a retired one with a `launch` block waits until every such retired
    upstream is stopped before its first health check, so it never adopts a process that is about to stop; a
    retired upstream started by hand is never stopped, so its replacement does not wait. Retirement keeps running
    if the reload is cancelled, and shutdown waits for it; an upstream that a later reload adds at that address

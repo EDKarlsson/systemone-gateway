@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Starting an upstream from the dashboard now follows the one-large-model rule when that upstream serves one model
+  (#41). Such a server may load its model as it starts (`wrap` does), so a large one frees the resident large model
+  first and is recorded as resident, and the model shows `ready`; before, it could sit in memory beside the resident
+  one, and a reload that made it large skipped freeing it. The start response gains `resident`.
+- Two upstream keys at one address count as one server everywhere (#41): a reload's replacement at
+  `localhost:8791` now waits for a retired launched upstream at `127.0.0.1:8791` to stop, and the one-large-model
+  rule leaves switches between two hand-started keys at one address to that server.
 - The repository moved to the ushabti-io organization: https://github.com/ushabti-io/systemone-gateway. Project
   URLs in `pyproject.toml`, the README and SECURITY.md point there. GitHub redirects the old address.
 - Reload `models.yaml` without a restart (#22): `POST /admin/api/reload`, a Reload button on the Config page, or

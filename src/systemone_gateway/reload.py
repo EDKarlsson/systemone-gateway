@@ -16,13 +16,12 @@ differ in the file so the caller knows a restart is needed.
 """
 import asyncio
 
-import httpx
 import yaml
 
 from . import backends
 from .backends import BackendUnavailable
 from .backends.systemone_http import SystemOneHTTPBackend
-from .config import Config, load
+from .config import Config, _address, load
 from .logs import log
 
 RELOADABLE_SERVER = ("default_model", "keep_request_bodies")
@@ -183,11 +182,9 @@ async def _refuse_unless_freed(res: dict, what: str, new_ups: dict, running: dic
 
 
 def _same_address(a: str, b: str) -> bool:
-    """Whether two base URLs reach the same server: scheme, host (case-insensitive) and port, default port filled in."""
-    ua, ub = httpx.URL(a), httpx.URL(b)
-    default = {"http": 80, "https": 443}
-    return ((ua.scheme, ua.host.lower(), ua.port or default.get(ua.scheme))
-            == (ub.scheme, ub.host.lower(), ub.port or default.get(ub.scheme)))
+    """Whether two base URLs reach the same listener: host and port, with every loopback spelling (localhost, 127.x,
+    ::1) as one host, as the config check does. http://localhost:8791 and http://127.0.0.1:8791 are one server."""
+    return _address(a) == _address(b)
 
 
 def _reconcile(new_reg: dict, old_reg: dict, old_ups: dict) -> None:
