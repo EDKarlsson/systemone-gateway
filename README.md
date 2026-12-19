@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/header-dark.png">
+  <img alt="systemone-gateway: one local endpoint for decision models. An Ushabti tool." src="docs/brand/header-light.png" width="100%">
+</picture>
+
 # systemone-gateway
 
 ## Overview
