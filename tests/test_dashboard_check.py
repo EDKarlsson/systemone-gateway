@@ -36,6 +36,8 @@ async def test_check_all_matches_the_cli_classification():
             assert body["counts"] == {"ok": 2, "missing": 1, "down": 1, "rejected": 1, "error": 0}
             kev = next(x for x in body["results"] if x["model"] == "kev")
             assert kev["answer"]["team"] == "billing" and "note" not in kev
+            mock = next(x for x in body["results"] if x["model"] == "mock")
+            assert "note" not in mock                            # mock answers are arbitrary, as in the CLI
             # It went through /v1/systemone, so recent requests has it like any other client's request.
             seen = (await c.get("/admin/api/requests?model=kev")).json()["requests"]
             assert seen and seen[0]["status"] == 200
@@ -89,7 +91,7 @@ async def test_models_page_has_check_buttons_and_results_render():
             r = await c.act("/ui/actions/check/gone")
             assert r.status_code == 200 and r.headers["hx-trigger"] == "status-changed"
             assert "<td>gone</td>" in r.text and "missing" in r.text and "absent" in r.text
-            assert "1 missing" in r.text
+            assert "<p class=\"note\">1 missing</p>" in r.text                 # no dangling separator
 
 
 async def test_model_name_with_a_slash():
@@ -102,3 +104,10 @@ async def test_model_name_with_a_slash():
             assert 'hx-post="/ui/actions/check/org/model"' in (await c.get("/ui/models")).text
             r = await c.act("/ui/actions/check/org/model")
             assert r.status_code == 200 and "<td>org/model</td>" in r.text and "1 ok" in r.text
+
+
+def test_counts_line_skips_zeros_without_a_dangling_comma():
+    from systemone_gateway.dashboard import templates
+    html = templates.get_template("check_results.html").render(
+        results=[], counts={"ok": 2, "missing": 1, "down": 0, "rejected": 0, "error": 0})
+    assert '<p class="note">2 ok, 1 missing</p>' in html
