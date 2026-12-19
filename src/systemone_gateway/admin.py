@@ -241,7 +241,7 @@ def install(app: FastAPI, cfg: Config, api_key: str | None) -> None:
         status, body = await run_check(app, None, guard.api_key)
         return JSONResponse(body, status)
 
-    @api.post("/check/{name}")
+    @api.post("/check/{name:path}")         # model names may contain "/"
     async def check_model(name: str):
         """The same canned request to one model. 404 unknown model; 409 while a check runs."""
         status, body = await run_check(app, [name], guard.api_key)

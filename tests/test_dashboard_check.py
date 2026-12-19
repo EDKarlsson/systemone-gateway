@@ -90,3 +90,15 @@ async def test_models_page_has_check_buttons_and_results_render():
             assert r.status_code == 200 and r.headers["hx-trigger"] == "status-changed"
             assert "<td>gone</td>" in r.text and "missing" in r.text and "absent" in r.text
             assert "1 missing" in r.text
+
+
+async def test_model_name_with_a_slash():
+    app = create_app(Config.model_validate({"models": {"org/model": {"backend": "mock"}},
+                                            "server": {"log_dir": ""}}), api_key="")
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            r = await c.act("/admin/api/check/org/model")
+            assert r.status_code == 200 and r.json()["results"][0]["model"] == "org/model"
+            assert 'hx-post="/ui/actions/check/org/model"' in (await c.get("/ui/models")).text
+            r = await c.act("/ui/actions/check/org/model")
+            assert r.status_code == 200 and "<td>org/model</td>" in r.text and "1 ok" in r.text
