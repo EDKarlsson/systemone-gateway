@@ -231,7 +231,8 @@ def references(cfg: Config) -> dict[str, list[Ref]]:
             if "hf://" in t and (r := _hf_ref(t[t.index("hf://"):].split()[0])):
                 refs.append(r)
         um = m.upstream_model or name
-        if um in presets.DECISION_GGUFS:
+        # Only a llama-server router reads the presets; `kind` unset counts, as router configs often leave it out.
+        if um in presets.DECISION_GGUFS and u is not None and u.kind in (None, "llama-router"):
             repo, fname, _ = presets.DECISION_GGUFS[um]
             refs.append(Ref(repo, fname, None, ("hf", "lmstudio")))
         elif u is not None and u.kind == "omlx" and "--" in um:

@@ -261,3 +261,18 @@ def test_folder_references_and_local_runtime_models(disk, tmp_path, monkeypatch)
                   "nested": {"backend": "systemone_http", "upstream": "n"}}})
     assert inventory.references(c)["local"] == []
     assert inventory.scan(c)["missing"] == []
+
+
+def test_preset_names_only_count_for_router_upstreams(disk):
+    """Codex review on PR 46: kev-9b served by Unsloth Studio does not need the router's GGUF."""
+    c = Config.model_validate({"server": {"log_dir": ""}, "upstreams": {
+        "studio": {"base_url": "http://127.0.0.1:8888", "kind": "unsloth"},
+        "router": {"base_url": "http://127.0.0.1:8090", "kind": "llama-router"}},
+        "models": {"kev-9b": {"backend": "systemone_http", "upstream": "studio"},
+                   "kev-4b-gguf": {"backend": "systemone_http", "upstream": "studio"},
+                   "r": {"backend": "systemone_http", "upstream": "router", "upstream_model": "kev-9b"}}})
+    refs = inventory.references(c)
+    assert refs["kev-9b"] == [] and refs["kev-4b-gguf"] == []
+    inv = inventory.scan(c)
+    assert [m["model"] for m in inv["missing"]] == ["r"]
+    assert by_repo(inv)["ggml-org/Kev-4B-GGUF"]["used_by"] == []
