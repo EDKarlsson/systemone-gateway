@@ -276,6 +276,9 @@ Every response from these routes carries `X-Frame-Options: DENY`, a CSP with `fr
 | `POST /admin/api/upstreams/{key}/start`, `/stop` | Start an upstream that has a `launch` block (a one-model upstream goes through the large-model rule, 3.3; the answer has `resident`), or stop one the gateway launched (waits for running requests); 409 otherwise |
 | `POST /ui/actions/{models,upstreams}/{target}/{action}` | The same actions for the dashboard's buttons: an HTML result and an `HX-Trigger: status-changed` header that refreshes the Overview |
 | `POST /admin/api/reload` | Load `models.yaml` again and apply it without a restart (3.5). 200 with what changed; 422 with the error when the file does not load or validate (nothing changes); 409 when the gateway was not started from a file |
+| `GET /admin/api/inventory` | Model weights on disk (3.6): per repo the root, format, size, revisions, whether the download looks unfinished, and the configured models that use it; plus configured models whose weights are missing, with the `hf download` command |
+| `POST /admin/api/inventory/delete` | `{"root": "hf" \| "lmstudio", "repo": "org/name", "confirm": true}` deletes one repo the scan found; without `confirm` it only answers what would be deleted. 404 not found by the scan; 403 not a real folder directly under its root |
+| `GET /ui/partials/inventory`, `POST /ui/actions/inventory/delete` | The On disk page's tables and Delete button (the browser asks for confirmation first) |
 | `POST /ui/actions/reload` | The Config page's Reload button: the same, as an HTML result |
 | `GET /admin/api/requests` | The last 500 `/v1/systemone` requests, newest first (`model`, `limit` up to 500): time, model, status, latency at the gateway, request id, error; plus per model over the buffer: count, errors (status 400 or more), error rate, p50 and p95 latency (nearest rank, failed requests included). In memory only, cleared on restart. Request bodies are kept only with `server.keep_request_bodies: true` |
 | `GET /ui/partials/requests` | The Overview's request table and per-model latency, polled every 5 s |
@@ -347,6 +350,30 @@ the upstreams added, removed, changed and stopped, and `freed` when the resident
 Neither llama-server router mode nor LocalRouter covers this: router mode loads and unloads the GGUFs it knows
 without a restart, but the gateway's routing table, upstreams and launch commands live in `models.yaml`, which only
 the gateway reads.
+
+### 3.6 Model inventory
+
+The On disk page (`/ui/disk`) and `GET /admin/api/inventory` list the model weights in two roots: the Hugging Face
+hub cache (`HF_HUB_CACHE`, else `$HF_HOME/hub`, else `~/.cache/huggingface/hub`, the folder `hf://` resolves to) and
+LM Studio's `~/.lmstudio/models` (`<publisher>/<name>/`). The HF cache is read with
+`huggingface_hub.scan_cache_dir`; a repo folder it cannot read, such as `refs/main` without `snapshots/` after an
+interrupted download, is listed as incomplete, as is one with `.incomplete` blobs. Format is from file names
+(`.gguf`; `.safetensors`), and MLX is a guess: "mlx" in the repo name or an mlx-lm `quantization` block in
+`config.json`.
+
+A configured model uses a repo when its upstream's runtime `model` names it, an `hf://` reference in a launch
+command or options names it, `presets` maps its llama-server router name to it (repo and file; only on an upstream whose `kind` is
+`llama-router` or unset), or an oMLX upstream
+names it as `org--name`. Models served by Unsloth Studio name no repo, so they are not matched. A model counts
+as missing unless the weights are where its loader looks: an `hf://` reference or a runtime `model` only in the HF
+cache, at its revision (`main` when none is given) and with its file when it names one; a router GGUF in either
+root, as `presets` finds it.
+
+Delete takes a root and a repo id and removes only an entry the scan returned, by the path the scan found: an HF
+repo through huggingface_hub's delete strategy (refused if it would touch another repo), an incomplete HF folder or
+an LM Studio folder with a recursive delete, after checking it is a real directory directly under its root (no
+symlink, no `..`). Symlinked folders are not listed as deletable entries. Deleting weights an upstream has loaded
+does not unload them; unload the model first.
 
 ## 4. Target models
 

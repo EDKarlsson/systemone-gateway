@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<div id="inventory" hx-get="/ui/partials/inventory" hx-trigger="load, inventory-changed from:body">
+  <p class="note">Scanning the model folders...</p>
+</div>
+<div id="action-result" aria-live="polite"></div>
+<p class="note">Scans the Hugging Face cache (<code>HF_HUB_CACHE</code>, default <code>~/.cache/huggingface/hub</code>)
+and <code>~/.lmstudio/models</code>. Formats come from file names; MLX is a guess from the repo name or an
+mlx-lm <code>quantization</code> block in <code>config.json</code>. Delete removes only a folder this scan found,
+and asks first.</p>
+{% endblock %}
