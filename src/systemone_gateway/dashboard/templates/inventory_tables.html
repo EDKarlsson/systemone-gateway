@@ -1,0 +1,36 @@
+{# The On disk page's live part (issue #18). `inv` is inventory.scan(). #}
+{% if inv.missing %}
+<h2>Configured models without weights</h2>
+<table>
+  <thead><tr><th>Model</th><th>Repo</th><th>Why</th><th>Download</th></tr></thead>
+  <tbody>
+  {% for m in inv.missing %}
+    <tr><td>{{ m.model }}</td><td>{{ m.repo }}{% if m.file %} / {{ m.file }}{% endif %}</td><td class="warn">{{ m.reason }}</td>
+      <td><code>{{ m.download }}</code></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+<h2>On disk ({{ inv.size | size }})</h2>
+<ul class="small">
+{% for r in inv.roots %}<li>{{ r.name }}: <code>{{ r.path }}</code>{% if not r.exists %} (not found){% endif %}</li>{% endfor %}
+</ul>
+{% if not inv.repos %}<p>No model repos found.</p>{% else %}
+<table>
+  <thead><tr><th>Repo</th><th>Where</th><th>Format</th><th>Size</th><th>Revisions</th><th>Used by</th><th>State</th><th></th></tr></thead>
+  <tbody>
+  {% for r in inv.repos %}
+    <tr>
+      <td title="{{ r.path }}">{{ r.repo }}</td><td>{{ r.root }}</td><td>{{ r.format }}</td><td>{{ r.size | size }}</td>
+      <td>{{ r.revisions | length }}</td><td>{{ r.used_by | join(", ") }}</td>
+      <td class="{{ 'warn' if r.incomplete else '' }}">{{ r.incomplete or "complete" }}</td>
+      <td><button hx-post="/ui/actions/inventory/delete" hx-target="#action-result" hx-disabled-elt="this"
+                  hx-vals='{{ {"root": r.root, "repo": r.repo} | tojson }}'
+                  hx-confirm="Delete {{ r.repo }} ({{ r.size | size }}) from {{ r.root }}?{% if r.used_by %} Used by {{ r.used_by | join(', ') }}.{% endif %} This cannot be undone.">Delete</button></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% if inv.warnings %}<details><summary>Cache warnings ({{ inv.warnings | length }})</summary>
+<ul class="small">{% for w in inv.warnings %}<li>{{ w }}</li>{% endfor %}</ul></details>{% endif %}
