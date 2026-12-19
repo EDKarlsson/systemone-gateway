@@ -6,6 +6,10 @@
   `POST /admin/api/check` (all models) or `/admin/api/check/{name}`. It shares `check.py`'s canned request and
   classification and sends it through the gateway's own `/v1/systemone`, one model at a time; a second check
   while one runs gets 409. Bench from the dashboard is not included.
+- Local model inventory (#18): an On disk page and `GET /admin/api/inventory` list the repos in the Hugging Face
+  cache and `~/.lmstudio/models` with format, size, revisions, unfinished downloads and the configured models that
+  use each, and flag configured models whose weights are missing with the `hf download` command. Delete (after a
+  confirmation) removes only a folder the scan found (SPEC 3.6). `huggingface_hub` is now a core dependency.
 - Starting an upstream from the dashboard now follows the one-large-model rule when that upstream serves one model
   (#41). Such a server may load its model as it starts (`wrap` does), so a large one frees the resident large model
   first and is recorded as resident, and the model shows `ready`; before, it could sit in memory beside the resident

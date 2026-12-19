@@ -247,6 +247,18 @@ def install(app: FastAPI, cfg: Config, api_key: str | None) -> None:
         status, body = await run_check(app, [name], guard.api_key)
         return JSONResponse(body, status)
 
+    @api.get("/inventory")
+    async def inventory_list():
+        """Model weights in the HF cache and LM Studio's folder, which configured models use them, which are missing."""
+        from . import inventory
+        return await asyncio.to_thread(inventory.scan, app.state.cfg)
+
+    @api.post("/inventory/delete")
+    async def inventory_delete(request: Request):
+        """{"root": "hf" | "lmstudio", "repo": "org/name", "confirm": true}. Without confirm: a dry run."""
+        status, body = await delete_weights(await _json_or_form(request))
+        return JSONResponse(body, status)
+
     @api.get("/requests")
     async def requests(model: str | None = None, limit: int = Query(100, ge=1, le=500)):
         """Recent /v1/systemone requests (newest first, in memory) and a per-model latency and error summary."""
@@ -331,6 +343,36 @@ async def _login_key(request: Request) -> str:
     except (ValueError, AttributeError, UnicodeDecodeError):
         return ""
     return key if isinstance(key, str) else ""
+
+
+async def _json_or_form(request: Request) -> dict:
+    """A small JSON object body, or a urlencoded form as htmx sends it (python-multipart is not needed)."""
+    body = await request.body()
+    try:
+        if request.headers.get("content-type", "").startswith("application/json"):
+            data = json.loads(body or b"{}")
+            return data if isinstance(data, dict) else {}
+        return {k: v[0] for k, v in parse_qs(body.decode(), max_num_fields=10).items()}
+    except (ValueError, UnicodeDecodeError):
+        return {}
+
+
+async def delete_weights(data: dict) -> tuple[int, dict]:
+    """Delete one repo found by the inventory scan (issue #18). Input picks an entry of the scan; the path deleted
+    always comes from the scan, never from the request."""
+    from . import inventory
+    root, repo = data.get("root"), data.get("repo")
+    confirm = data.get("confirm") in (True, "true", "1", "yes")
+    if not isinstance(root, str) or not isinstance(repo, str):
+        return 422, {"detail": "send root and repo"}
+    try:
+        result = await asyncio.to_thread(inventory.delete, root, repo, confirm)
+    except inventory.DeleteRefused as e:
+        log.warning("admin: delete %s from %s refused: %s", repo, root, e.detail)
+        return e.status, {"detail": e.detail}
+    if result["deleted"]:
+        log.info("admin: deleted %s from %s (%s, %d bytes)", repo, root, result["path"], result["size"])
+    return 200, result
 
 
 def _htmx_redirect(request: Request) -> dict:

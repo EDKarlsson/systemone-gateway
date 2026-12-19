@@ -30,6 +30,7 @@ PAGES = [
     ("/ui", "Overview", "overview.html"),
     ("/ui/models", "Models", "models.html"),
     ("/ui/logs", "Logs", "logs.html"),
+    ("/ui/disk", "On disk", "inventory.html"),
     ("/ui/hf", "Hugging Face", "hf.html"),
     ("/ui/config", "Config", "config.html"),
 ]
@@ -118,6 +119,28 @@ def mount(app: FastAPI, cfg: Config, guard) -> None:
         resp.headers["HX-Trigger"] = "status-changed"   # Overview refreshes its live tables at once
         return resp
 
+    @app.get("/ui/partials/inventory", response_class=HTMLResponse, include_in_schema=False)
+    async def ui_inventory(request: Request):
+        """The On disk page's tables, loaded after the page (a cache scan can take a moment)."""
+        if not guard.authenticated(request):
+            return HTMLResponse("Sign in again to see what is on disk.", 401)
+        from .. import inventory
+        inv = await asyncio.to_thread(inventory.scan, app.state.cfg)
+        return templates.TemplateResponse(request, "inventory_tables.html", {"inv": inv})
+
+    @app.post("/ui/actions/inventory/delete", response_class=HTMLResponse, include_in_schema=False)
+    async def ui_inventory_delete(request: Request):
+        """Delete buttons on the On disk page; the browser asks for confirmation first (hx-confirm)."""
+        from ..admin import _json_or_form, delete_weights
+        data = await _json_or_form(request)
+        status, body = await delete_weights({**data, "confirm": True})
+        ok = status == 200
+        text = f"deleted, {_size(body['size'])} freed" if ok else body.get("detail", "failed")
+        resp = templates.TemplateResponse(request, "action_result.html", {
+            "ok": ok, "verb": "Delete", "target": str(data.get("repo", "")), "text": text})
+        resp.headers["HX-Trigger"] = "inventory-changed"
+        return resp
+
     @app.post("/ui/actions/reload", response_class=HTMLResponse, include_in_schema=False)
     async def ui_reload(request: Request):
         """The Config page's Reload button (SPEC 3.5). The guard has already checked the POST."""
@@ -149,6 +172,17 @@ def mount(app: FastAPI, cfg: Config, guard) -> None:
             return HTMLResponse("Sign in again to see live state.", 401)
         return templates.TemplateResponse(request, "status.html", {"s": await app.state.status.read(),
                                                                    "now": time.time()})
+
+
+def _size(n: int) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} GB"
+
+
+templates.env.filters["size"] = _size
 
 
 def _reload_text(r: dict) -> str:
