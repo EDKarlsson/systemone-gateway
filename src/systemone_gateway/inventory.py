@@ -122,10 +122,11 @@ def scan_hf(root: Path) -> tuple[list[Entry], list[str]]:
         repo = _repo_from_folder(child.name)
         if repo is None or child.name in seen or child.is_symlink() or not child.is_dir():
             continue
-        partial = _incomplete_blobs(child)
+        why = next((str(w) for w in info.warnings if str(child) in str(w)), "")
         out.append(Entry("hf", repo, child, "none", _du(child), incomplete=(
             "no files downloaded yet (refs but no snapshots)" if not (child / "snapshots").is_dir()
-            else "unreadable cache folder")))
+            else "huggingface_hub cannot read it: " + why.replace(f" ({child}).", "").replace(str(child), "")[:200]
+            if why else "huggingface_hub cannot read it")))
     warnings = [str(w) for w in info.warnings if not any(e.incomplete and str(e.path) in str(w) for e in out)]
     return out, warnings
 

@@ -190,3 +190,12 @@ async def test_on_disk_page_and_delete_button(disk):
                            headers={**c.h, "content-type": "application/x-www-form-urlencoded"})
         assert r.status_code == 200 and "deleted" in r.text and r.headers["hx-trigger"] == "inventory-changed"
         assert not (disk["lmstudio"] / "lmstudio-community" / "Laya-GGUF").exists()
+
+
+def test_ref_to_a_missing_commit_is_listed_as_unreadable(disk):
+    """Seen on a real cache: a ref names a commit with no snapshot, so scan_cache_dir drops the whole repo."""
+    root = hf_repo(disk["hf"], "unsloth/broken", {"config.json": b"{}"}, commit="4" * 40)
+    (root / "refs" / "other").write_text("5" * 40)
+    r = by_repo(inventory.scan(cfg()))["unsloth/broken"]
+    assert r["incomplete"].startswith("huggingface_hub cannot read it: ") and "missing commit" in r["incomplete"]
+    assert inventory.delete("hf", "unsloth/broken", confirm=False)["path"] == str(root)
