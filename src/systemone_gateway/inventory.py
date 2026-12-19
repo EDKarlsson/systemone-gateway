@@ -98,6 +98,14 @@ def _incomplete_blobs(repo_path: Path) -> list[Path]:
         return []
 
 
+def _rel(f, rev) -> str:
+    """A cached file's path inside its snapshot ("weights/model.safetensors"); `file_name` is only the base name."""
+    try:
+        return Path(f.file_path).relative_to(rev.snapshot_path).as_posix()
+    except ValueError:
+        return f.file_name
+
+
 def scan_hf(root: Path) -> tuple[list[Entry], list[str]]:
     if not root.is_dir():
         return [], []
@@ -108,14 +116,14 @@ def scan_hf(root: Path) -> tuple[list[Entry], list[str]]:
         if r.repo_type != "model":
             continue
         seen.add(Path(r.repo_path).name)
-        files = sorted({f.file_name for rev in r.revisions for f in rev.files})
+        files = sorted({_rel(f, rev) for rev in r.revisions for f in rev.files})
         main = next((rev for rev in r.revisions if "main" in rev.refs), None) or \
             max(r.revisions, key=lambda rev: rev.last_modified, default=None)
         cfg = _read_json(Path(main.snapshot_path) / "config.json") if main else None
         e = Entry("hf", r.repo_id, Path(r.repo_path), classify(r.repo_id, files, cfg), int(r.size_on_disk), files,
                   [{"commit": rev.commit_hash, "refs": sorted(rev.refs), "files": len(rev.files),
                     "size": int(rev.size_on_disk)} for rev in r.revisions],
-                  rev_files={rev.commit_hash: {f.file_name for f in rev.files} for rev in r.revisions},
+                  rev_files={rev.commit_hash: {_rel(f, rev) for f in rev.files} for rev in r.revisions},
                   rev_refs={rev.commit_hash: set(rev.refs) for rev in r.revisions})
         partial = _incomplete_blobs(e.path)
         if partial:
@@ -216,7 +224,8 @@ def references(cfg: Config) -> dict[str, list[Ref]]:
         texts = list(_strings(m.options)) + list(_strings(m.launch.model_dump() if m.launch else {}))
         if u is not None:
             texts += list(_strings(u.launch.model_dump() if u.launch else {})) + list(_strings(u.options))
-            if u.model and (r := _hf_ref(u.model)):
+            # As runtimes.Settings.weights: an existing folder is a local path, not a repo id.
+            if u.model and not os.path.isdir(os.path.expanduser(u.model)) and (r := _hf_ref(u.model)):
                 refs.append(r)
         for t in texts:
             if "hf://" in t and (r := _hf_ref(t[t.index("hf://"):].split()[0])):
@@ -230,6 +239,12 @@ def references(cfg: Config) -> dict[str, list[Ref]]:
             refs.append(Ref(f"{org}/{rest}", None, None))
         out[name] = list(dict.fromkeys(refs))
     return out
+
+
+def _has(files: set[str], path: str) -> bool:
+    """`path` is a file of the snapshot or a folder in it (`hf://org/name/weights` may name a folder)."""
+    path = path.strip("/")
+    return path in files or any(f.startswith(path + "/") for f in files)
 
 
 def _shortfall(ref: Ref, entries: list[Entry]) -> str | None:
@@ -248,7 +263,7 @@ def _shortfall(ref: Ref, entries: list[Entry]) -> str | None:
             revs = list(e.rev_files)
         if ref.file is None and revs:
             return None
-        if ref.file is not None and any(ref.file in e.rev_files[c] for c in revs):
+        if ref.file is not None and any(_has(e.rev_files[c], ref.file) for c in revs):
             return None
         if ref.file is not None and revs:
             why = f"{ref.file} not downloaded"

@@ -240,3 +240,24 @@ def test_router_presets_count_lm_studio_copies(disk):
     inv = inventory.scan(c)
     assert inv["missing"] == []
     assert by_repo(inv)["ggml-org/Laya-GGUF"]["used_by"] == ["laya-gguf"]
+
+
+def test_folder_references_and_local_runtime_models(disk, tmp_path, monkeypatch):
+    """Codex review on PR 46: hf://org/name/<folder> resolves to a folder in the snapshot, and a runtime `model`
+    that is an existing local folder is a path (runtimes.Settings.weights), not a repo id."""
+    hf_repo(disk["hf"], "org/nested", {"weights": b""}, commit="8" * 40)          # placeholder, replaced below
+    snap = disk["hf"] / "models--org--nested" / "snapshots" / ("8" * 40)
+    (snap / "weights").unlink()
+    (snap / "weights").mkdir()
+    blob = disk["hf"] / "models--org--nested" / "blobs" / "w1"
+    blob.write_bytes(b"x")
+    (snap / "weights" / "model.safetensors").symlink_to(os.path.relpath(blob, snap / "weights"))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "models" / "mine").mkdir(parents=True)
+    c = Config.model_validate({"server": {"log_dir": ""}, "upstreams": {
+        "k": {"runtime": "kev", "model": "models/mine", "options": {"checkout": str(tmp_path)}},
+        "n": {"base_url": "http://127.0.0.1:9100", "launch": {"command": ["serve", "hf://org/nested/weights"]}},
+    }, "models": {"local": {"backend": "systemone_http", "upstream": "k"},
+                  "nested": {"backend": "systemone_http", "upstream": "n"}}})
+    assert inventory.references(c)["local"] == []
+    assert inventory.scan(c)["missing"] == []
