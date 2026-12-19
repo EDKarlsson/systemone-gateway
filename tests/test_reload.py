@@ -560,7 +560,17 @@ def test_same_address_ignores_host_case_and_default_port():
     assert _same_address("http://LOCALHOST:8701", "http://localhost:8701/")
     assert _same_address("http://127.0.0.1", "http://127.0.0.1:80")
     assert not _same_address("http://127.0.0.1:8701", "http://127.0.0.1:8702")
-    assert not _same_address("http://127.0.0.1:443", "https://127.0.0.1")
+    # one listener on port 443, whatever the scheme: a replacement must wait for the old process there
+    assert _same_address("http://127.0.0.1:443", "https://127.0.0.1")
+
+
+def test_same_address_treats_loopback_spellings_as_one_host():
+    """A launched upstream retired at 127.0.0.1:8701 and its replacement at localhost:8701 share a listener, so the
+    replacement must wait for the old process to stop (issue #41), as the config check already assumes."""
+    from systemone_gateway.reload import _same_address
+    for url in ("http://localhost:8701", "http://127.0.0.2:8701/", "http://[::1]:8701"):
+        assert _same_address("http://127.0.0.1:8701", url)
+    assert not _same_address("http://127.0.0.1:8701", "http://10.0.0.5:8701")
 
 
 async def test_stop_waits_for_children_that_outlive_the_launcher(tmp_path):
@@ -748,3 +758,24 @@ async def test_errored_model_that_becomes_large_is_freed(tmp_path):
     finally:
         p.terminate()
         await p.wait()
+
+
+async def test_reload_frees_a_model_started_from_the_dashboard_when_it_becomes_large(tmp_path):
+    """Issue #41: starting a one-model upstream from the dashboard marks its model ready, so a reload that makes it
+    large frees it instead of skipping it as stopped."""
+    port = free_port()
+    f = tmp_path / "models.yaml"
+    ups = {"u": {"base_url": f"http://127.0.0.1:{port}",
+                 "launch": {"command": [sys.executable, FAKE, str(port)], "startup_timeout_s": 20}}}
+    write(f, {"m": {"backend": "systemone_http", "upstream": "u"}}, ups)
+    app = app_from(f)
+    async with app.router.lifespan_context(app):
+        async with Client(app) as c:
+            up = app.state.upstreams["u"]
+            assert (await c.act("/admin/api/upstreams/u/start")).status_code == 200
+            proc = up.proc
+            assert app.state.registry["m"].status == "ready"
+            write(f, {"m": {"backend": "systemone_http", "upstream": "u", "large": True}}, ups)
+            assert (await c.act("/admin/api/reload")).status_code == 200
+            assert up.proc is None and proc.returncode is not None      # freed: its process stopped
+            assert app.state.gate.resident is None
