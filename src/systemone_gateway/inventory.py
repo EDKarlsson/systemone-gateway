@@ -16,6 +16,7 @@ import os
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 from . import presets
 from .config import Config
@@ -48,6 +49,8 @@ class Entry:
     revisions: list[dict] = field(default_factory=list)
     incomplete: str | None = None    # why the download looks unfinished
     used_by: list[str] = field(default_factory=list)
+    rev_files: dict[str, set[str]] = field(default_factory=dict)    # commit ("" in LM Studio) -> file paths
+    rev_refs: dict[str, set[str]] = field(default_factory=dict)     # commit -> refs such as "main"
 
     def public(self) -> dict:
         return {"root": self.root, "repo": self.repo, "path": str(self.path), "format": self.format,
@@ -111,7 +114,9 @@ def scan_hf(root: Path) -> tuple[list[Entry], list[str]]:
         cfg = _read_json(Path(main.snapshot_path) / "config.json") if main else None
         e = Entry("hf", r.repo_id, Path(r.repo_path), classify(r.repo_id, files, cfg), int(r.size_on_disk), files,
                   [{"commit": rev.commit_hash, "refs": sorted(rev.refs), "files": len(rev.files),
-                    "size": int(rev.size_on_disk)} for rev in r.revisions])
+                    "size": int(rev.size_on_disk)} for rev in r.revisions],
+                  rev_files={rev.commit_hash: {f.file_name for f in rev.files} for rev in r.revisions},
+                  rev_refs={rev.commit_hash: set(rev.refs) for rev in r.revisions})
         partial = _incomplete_blobs(e.path)
         if partial:
             e.size += sum(p.stat().st_size for p in partial if p.is_file())
@@ -155,23 +160,37 @@ def scan_lmstudio(root: Path) -> list[Entry]:
             repo = f"{pub.name}/{repo_dir.name}"
             files = sorted(str(p.relative_to(repo_dir)) for p in repo_dir.rglob("*") if p.is_file())
             e = Entry("lmstudio", repo, repo_dir, classify(repo, files, _read_json(repo_dir / "config.json")),
-                      _du(repo_dir), files)
+                      _du(repo_dir), files, rev_files={"": set(files)})
             if any(f.endswith((".part", ".download", ".incomplete")) for f in files):
                 e.incomplete = "partial download files present"
             out.append(e)
     return out
 
 
-def _repo_id(value: str) -> str | None:
-    """'org/name', 'org/name@rev' or 'hf://org/name[@rev][/file]' -> 'org/name'; a local path -> None."""
+class Ref(NamedTuple):
+    """What a configured model needs on disk. `revision` None: any revision will do; `roots`: where the thing
+    that loads it looks (`hf://` and runtimes resolve only in the HF cache; `presets.find` looks in both)."""
+    repo: str
+    file: str | None = None
+    revision: str | None = "main"
+    roots: tuple[str, ...] = ("hf",)
+
+    def download(self) -> str:
+        rev = f" --revision {self.revision}" if self.revision not in (None, "main") else ""
+        return f"hf download {self.repo}" + (f" {self.file}" if self.file else "") + rev
+
+
+def _hf_ref(value: str) -> Ref | None:
+    """'hf://org/name[@rev][/file]' as `config.local_path` reads it; 'org/name[@rev]' as a runtime's `model`."""
     if value.startswith("hf://"):
         org, _, rest = value[len("hf://"):].partition("/")
-        name = rest.split("/", 1)[0].split("@", 1)[0]
-        return f"{org}/{name}" if org and name else None
-    if value.startswith(("/", "~", ".")) or value.count("/") != 1:
+        name, _, file = rest.partition("/")
+    elif value.startswith(("/", "~", ".")) or value.count("/") != 1:
         return None
-    org, name = value.split("@", 1)[0].split("/")
-    return f"{org}/{name}" if org and name else None
+    else:
+        (org, name), file = value.split("/"), ""
+    name, _, rev = name.partition("@")
+    return Ref(f"{org}/{name}", file or None, rev or "main") if org and name else None
 
 
 def _strings(v):
@@ -185,32 +204,55 @@ def _strings(v):
             yield from _strings(x)
 
 
-def references(cfg: Config) -> dict[str, list[tuple[str, str | None]]]:
-    """Per configured model, the (repo, file or None) it needs on disk, as far as the config says:
-    an upstream's runtime `model`, `hf://` references in launch commands and options, the decision GGUF that
+def references(cfg: Config) -> dict[str, list[Ref]]:
+    """Per configured model, what it needs on disk, as far as the config says: an upstream's runtime `model`,
+    `hf://` references in launch commands and options (with their revision and file), the decision GGUF that
     `presets` maps a llama-server router name to, and oMLX's `org--name` model names."""
     out = {}
     for name, m in cfg.models.items():
-        refs: list[tuple[str, str | None]] = []
+        refs: list[Ref] = []
         found = cfg.upstream_for(name)
         u = found[1] if found else None
         texts = list(_strings(m.options)) + list(_strings(m.launch.model_dump() if m.launch else {}))
         if u is not None:
             texts += list(_strings(u.launch.model_dump() if u.launch else {})) + list(_strings(u.options))
-            if u.model and (rid := _repo_id(u.model)):
-                refs.append((rid, None))
+            if u.model and (r := _hf_ref(u.model)):
+                refs.append(r)
         for t in texts:
-            if "hf://" in t and (rid := _repo_id(t[t.index("hf://"):])):
-                refs.append((rid, None))
+            if "hf://" in t and (r := _hf_ref(t[t.index("hf://"):].split()[0])):
+                refs.append(r)
         um = m.upstream_model or name
         if um in presets.DECISION_GGUFS:
             repo, fname, _ = presets.DECISION_GGUFS[um]
-            refs.append((repo, fname))
+            refs.append(Ref(repo, fname, None, ("hf", "lmstudio")))
         elif u is not None and u.kind == "omlx" and "--" in um:
             org, _, rest = um.partition("--")
-            refs.append((f"{org}/{rest}", None))
+            refs.append(Ref(f"{org}/{rest}", None, None))
         out[name] = list(dict.fromkeys(refs))
     return out
+
+
+def _shortfall(ref: Ref, entries: list[Entry]) -> str | None:
+    """None when one of `entries` (same repo) has what `ref` needs, else why not."""
+    entries = [e for e in entries if e.root in ref.roots]
+    if not entries:
+        return "not on disk"
+    why = "incomplete download"
+    for e in entries:
+        if e.root == "hf" and ref.revision is not None:
+            revs = [c for c, refs in e.rev_refs.items() if ref.revision in refs or c.startswith(ref.revision)]
+            if not revs:
+                why = f"revision {ref.revision} not in the cache" if e.rev_files else why
+                continue
+        else:
+            revs = list(e.rev_files)
+        if ref.file is None and revs:
+            return None
+        if ref.file is not None and any(ref.file in e.rev_files[c] for c in revs):
+            return None
+        if ref.file is not None and revs:
+            why = f"{ref.file} not downloaded"
+    return why
 
 
 def scan(cfg: Config, where: dict[str, Path] | None = None) -> dict:
@@ -223,16 +265,15 @@ def scan(cfg: Config, where: dict[str, Path] | None = None) -> dict:
         by_repo.setdefault(e.repo.lower(), []).append(e)
     missing = []
     for model, refs in references(cfg).items():
-        for repo, fname in refs:
-            have = [e for e in by_repo.get(repo.lower(), []) if not e.incomplete or e.files]
-            for e in by_repo.get(repo.lower(), []):
-                if model not in e.used_by:
+        for ref in refs:
+            same = by_repo.get(ref.repo.lower(), [])
+            for e in same:
+                if e.root in ref.roots and model not in e.used_by:
                     e.used_by.append(model)
-            ok = [e for e in have if fname is None or any(f.split("/")[-1] == fname for f in e.files)]
-            if not ok:
-                missing.append({"model": model, "repo": repo, "file": fname,
-                                "download": f"hf download {repo}" + (f" {fname}" if fname else ""),
-                                "reason": "incomplete download" if by_repo.get(repo.lower()) else "not on disk"})
+            why = _shortfall(ref, same)
+            if why:
+                missing.append({"model": model, "repo": ref.repo, "file": ref.file, "revision": ref.revision,
+                                "download": ref.download(), "reason": why})
     return {"roots": [{"name": k, "path": str(p), "exists": p.is_dir()} for k, p in where.items()],
             "repos": [e.public() for e in sorted(entries, key=lambda e: (e.root, e.repo.lower()))],
             "missing": missing, "warnings": warnings,

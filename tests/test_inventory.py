@@ -97,7 +97,7 @@ def test_used_by_and_missing(disk):
 def test_example_config_references():
     """models.example.yaml's runtime `model`s and router names map to the repos they need."""
     refs = inventory.references(load(Path(__file__).parent.parent / "models.example.yaml"))
-    flat = {repo for rs in refs.values() for repo, _ in rs}
+    flat = {r.repo for rs in refs.values() for r in rs}
     assert {"netprojects/GLiDE-27B-MLX-8bit", "sergolsub/knowline-12B-MLX-8bit", "ggml-org/Kev-4B-GGUF"} <= flat
 
 
@@ -199,3 +199,44 @@ def test_ref_to_a_missing_commit_is_listed_as_unreadable(disk):
     r = by_repo(inventory.scan(cfg()))["unsloth/broken"]
     assert r["incomplete"].startswith("huggingface_hub cannot read it: ") and "missing commit" in r["incomplete"]
     assert inventory.delete("hf", "unsloth/broken", confirm=False)["path"] == str(root)
+
+
+def refs_cfg(*args):
+    return Config.model_validate({"server": {"log_dir": ""}, "models": {
+        f"m{i}": {"backend": "systemone_http", "base_url": f"http://127.0.0.1:{9000 + i}",
+                  "launch": {"command": ["serve", a]}} for i, a in enumerate(args)}})
+
+
+def test_hf_references_keep_file_revision_and_root(disk):
+    """Codex review on PR 46: hf:// resolves only in the HF cache, at its revision (main by default), and needs
+    the named file; an LM Studio copy or another revision does not count."""
+    hf_repo(disk["hf"], "org/pinned", {"config.json": b"{}"}, commit="6" * 40)
+    (disk["lmstudio"] / "only").mkdir()
+    (disk["lmstudio"] / "only" / "inlm").mkdir()
+    (disk["lmstudio"] / "only" / "inlm" / "w.gguf").write_bytes(b"w")
+    inv = inventory.scan(refs_cfg(
+        "hf://mlx-community/clef-4bit/model.safetensors",      # m0: there
+        "hf://mlx-community/clef-4bit/absent.safetensors",     # m1: file missing
+        "hf://org/pinned@" + "7" * 40,                         # m2: other revision only
+        "hf://org/pinned@" + "6" * 12,                         # m3: commit prefix, there
+        "hf://only/inlm",                                      # m4: only in LM Studio
+    ))
+    got = {m["model"]: m for m in inv["missing"]}
+    assert set(got) == {"m1", "m2", "m4"}
+    assert got["m1"]["reason"] == "absent.safetensors not downloaded"
+    assert got["m1"]["download"] == "hf download mlx-community/clef-4bit absent.safetensors"
+    assert got["m2"]["reason"] == f"revision {'7' * 40} not in the cache"
+    assert got["m2"]["download"] == f"hf download org/pinned --revision {'7' * 40}"
+    assert got["m4"]["reason"] == "not on disk"
+    assert by_repo(inv)["only/inlm"]["used_by"] == []
+
+
+def test_router_presets_count_lm_studio_copies(disk):
+    """presets.find looks in LM Studio too, so a router GGUF there is not missing."""
+    (disk["lmstudio"] / "ggml-org" / "Laya-GGUF").mkdir(parents=True)
+    (disk["lmstudio"] / "ggml-org" / "Laya-GGUF" / "Laya-Q8_0.gguf").write_bytes(b"l")
+    c = Config.model_validate({"server": {"log_dir": ""}, "upstreams": {"r": {"base_url": "http://127.0.0.1:8090"}},
+                               "models": {"laya-gguf": {"backend": "systemone_http", "upstream": "r"}}})
+    inv = inventory.scan(c)
+    assert inv["missing"] == []
+    assert by_repo(inv)["ggml-org/Laya-GGUF"]["used_by"] == ["laya-gguf"]

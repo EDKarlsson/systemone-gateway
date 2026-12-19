@@ -363,7 +363,10 @@ interrupted download, is listed as incomplete, as is one with `.incomplete` blob
 
 A configured model uses a repo when its upstream's runtime `model` names it, an `hf://` reference in a launch
 command or options names it, `presets` maps its llama-server router name to it (repo and file), or an oMLX upstream
-names it as `org--name`. Models served by Unsloth Studio name no repo, so they are not matched.
+names it as `org--name`. Models served by Unsloth Studio name no repo, so they are not matched. A model counts
+as missing unless the weights are where its loader looks: an `hf://` reference or a runtime `model` only in the HF
+cache, at its revision (`main` when none is given) and with its file when it names one; a router GGUF in either
+root, as `presets` finds it.
 
 Delete takes a root and a repo id and removes only an entry the scan returned, by the path the scan found: an HF
 repo through huggingface_hub's delete strategy (refused if it would touch another repo), an incomplete HF folder or
