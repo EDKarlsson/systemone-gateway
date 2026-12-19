@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Run `systemone-gateway check` from the dashboard (#23): Check and Check all buttons on the Models page, and
+  `POST /admin/api/check` (all models) or `/admin/api/check/{name}`. It shares `check.py`'s canned request and
+  classification and sends it through the gateway's own `/v1/systemone`, one model at a time; a second check
+  while one runs gets 409. Bench from the dashboard is not included.
 - Starting an upstream from the dashboard now follows the one-large-model rule when that upstream serves one model
   (#41). Such a server may load its model as it starts (`wrap` does), so a large one frees the resident large model
   first and is recorded as resident, and the model shows `ready`; before, it could sit in memory beside the resident
