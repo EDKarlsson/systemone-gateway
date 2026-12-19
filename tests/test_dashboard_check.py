@@ -111,3 +111,17 @@ def test_counts_line_skips_zeros_without_a_dangling_comma():
     html = templates.get_template("check_results.html").render(
         results=[], counts={"ok": 2, "missing": 1, "down": 0, "rejected": 0, "error": 0})
     assert '<p class="note">2 ok, 1 missing</p>' in html
+
+
+async def test_a_backend_that_raises_is_one_row_not_a_lost_run():
+    app = make()
+    async def boom(req):
+        raise RuntimeError("backend bug")
+    async with app.router.lifespan_context(app):
+        app.state.registry["mock"].decide = boom
+        async with Client(app) as c:
+            r = await c.act("/admin/api/check")
+            assert r.status_code == 200, r.text
+            got = {x["model"]: x for x in r.json()["results"]}
+            assert got["mock"]["result"] == "rejected" and got["mock"]["status"] == 500
+            assert got["kev"]["result"] == "ok" and len(got) == 5

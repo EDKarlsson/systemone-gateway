@@ -404,7 +404,10 @@ async def run_check(app: FastAPI, names: list[str] | None, api_key: str | None) 
         headers = {"authorization": f"Bearer {api_key}"} if api_key else {}
         headers["user-agent"] = "systemone-gateway dashboard check"
         # No client timeout beyond the CLI's: the backend's own launch and request timeouts bound each request.
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1",
+        # raise_app_exceptions=False: a backend that raises gives its model a 500 row, as over a socket, instead of
+        # losing the whole run.
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+                                     base_url="http://127.0.0.1",
                                      headers=headers, timeout=check.TIMEOUT) as client:
             results = []
             for name in todo:
